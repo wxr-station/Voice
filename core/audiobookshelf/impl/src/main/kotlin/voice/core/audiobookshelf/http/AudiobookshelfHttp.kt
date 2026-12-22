@@ -18,6 +18,9 @@ import okhttp3.Route
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.create
+import voice.core.audiobookshelf.access.AccessClient
+import voice.core.audiobookshelf.access.isAccessChallenge
+import voice.core.audiobookshelf.access.isRefusedByAccess
 import voice.core.audiobookshelf.account.Account
 import voice.core.audiobookshelf.account.AccountStore
 import voice.core.audiobookshelf.api.AudiobookshelfApi
@@ -28,7 +31,7 @@ import voice.core.logging.api.Logger
 @Inject
 internal class AudiobookshelfHttp(
   private val accountStore: AccountStore,
-  okHttpClient: OkHttpClient,
+  @AccessClient okHttpClient: OkHttpClient,
 ) {
 
   val client: OkHttpClient =
@@ -100,6 +103,7 @@ internal class AudiobookshelfHttp(
       route: Route?,
       response: Response,
     ): Request? {
+      if (response.isAccessChallenge()) return null
       val request = response.request
       synchronized(this) {
         val account = currentAccount() ?: return null
@@ -123,6 +127,7 @@ internal class AudiobookshelfHttp(
         val accessToken = user?.accessToken
         val refreshToken = user?.refreshToken
         if (!refreshed.isSuccessful || accessToken == null || refreshToken == null) {
+          if (refreshed.raw().isRefusedByAccess()) return null
           if (refreshed.code() == 401 || refreshed.code() == 403) {
             Logger.w("The server declined the refresh token, signing in again is needed")
             runBlocking {

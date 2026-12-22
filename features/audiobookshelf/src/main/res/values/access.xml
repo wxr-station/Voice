@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Subtitle of the step before signing in to a server behind Cloudflare Access. %s is the address of the server, like audiobooks.example.com. "Allow" is the button on the page of Cloudflare Access. -->
+    <string name="access.login.subtitle" translatable="false">%s is behind Cloudflare Access. Sign in there and tap Allow, then Voice goes on.</string>
+    <!-- Title of the step before signing in to a server behind Cloudflare Access. Cloudflare Access is a product name. -->
+    <string name="access.login.title" translatable="false">Sign in to Cloudflare Access</string>
+</resources>

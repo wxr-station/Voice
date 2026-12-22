@@ -9,6 +9,8 @@ import dev.zacsweers.metro.AssistedInject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import voice.core.audiobookshelf.AccessLogin
+import voice.core.audiobookshelf.AccessSignIn
 import voice.core.audiobookshelf.AudiobookshelfServer
 import voice.core.audiobookshelf.FindServerResult
 import voice.core.audiobookshelf.LoginResult
@@ -25,6 +27,7 @@ import voice.navigation.Origin
 class AudiobookshelfLoginViewModel(
   private val serverLogin: ServerLogin,
   private val serverAccount: ServerAccount,
+  private val accessLogin: AccessLogin,
   private val navigator: Navigator,
   dispatcherProvider: DispatcherProvider,
   @Assisted private val origin: Origin,
@@ -36,6 +39,7 @@ class AudiobookshelfLoginViewModel(
   private var server: AudiobookshelfServer? = null
   private var login: PendingLogin? = null
   private var knownUsername = ""
+  private var accessServerUrl: String? = null
 
   // guard: the request of the step on screen. Going back cancels it, so its answer can't take over
   // another step.
@@ -47,12 +51,52 @@ class AudiobookshelfLoginViewModel(
 
   init {
     if (renew) {
+      val inBrowser = accessLogin.signIn.value != null
       scope.launch {
         val connection = serverAccount.connection.first() ?: return@launch
         knownUsername = connection.username
-        state = AudiobookshelfLoginViewState.Address(address = connection.serverName)
-        onFindServer()
+        if (!inBrowser) findServer(connection.serverName)
       }
+    }
+  }
+
+  private fun findServer(address: String) {
+    state = AudiobookshelfLoginViewState.Address(address = address)
+    onFindServer()
+  }
+
+  // platform: also continues the sign-in after Android stopped Voice while the browser was open
+  internal suspend fun followAccessSignIn() {
+    accessLogin.signIn.collect(::onAccessSignIn)
+  }
+
+  private fun onAccessSignIn(signIn: AccessSignIn?) {
+    when (signIn) {
+      null -> Unit
+      is AccessSignIn.Finishing -> {
+        request?.cancel()
+        state = AudiobookshelfLoginViewState.Access(signIn.address, busy = true)
+      }
+      is AccessSignIn.Done -> {
+        accessLogin.clear()
+        findServer(signIn.address)
+      }
+      is AccessSignIn.Failed -> {
+        accessLogin.clear()
+        state = AudiobookshelfLoginViewState.Access(signIn.address, failed = true)
+      }
+    }
+  }
+
+  internal fun onAccessSignIn() {
+    val current = state as? AudiobookshelfLoginViewState.Access ?: return
+    if (current.busy) return
+    val serverUrl = accessServerUrl ?: return findServer(current.address)
+    state = current.copy(busy = true, failed = false)
+    request = scope.launch {
+      val url = accessLogin.start(serverUrl, current.address)
+      state = current.copy(busy = false, failed = url == null)
+      if (url != null) navigator.goTo(Destination.Activity(customTab(url)))
     }
   }
 
@@ -69,12 +113,21 @@ class AudiobookshelfLoginViewModel(
       when (val result = serverLogin.findServer(current.address)) {
         is FindServerResult.Found -> {
           server = result.server
+          if (renew && accessLogin.resume(result.server)) {
+            navigator.goBack()
+            return@launch
+          }
           state =
             AudiobookshelfLoginViewState.Credentials(
               serverName = current.address.trim().removeSuffix("/"),
               username = knownUsername,
               passwordLogin = result.server.passwordLogin,
             )
+        }
+        is FindServerResult.BehindAccess -> {
+          accessServerUrl = result.serverUrl
+          state = AudiobookshelfLoginViewState.Access(address = current.address.trim())
+          onAccessSignIn()
         }
         FindServerResult.NotFound -> state = current.copy(error = AddressError.NotFound)
         FindServerResult.CertificateNotTrusted ->
@@ -188,6 +241,8 @@ class AudiobookshelfLoginViewModel(
           navigator.goBack()
           return
         }
+        is AudiobookshelfLoginViewState.Access ->
+          AudiobookshelfLoginViewState.Address(address = current.address)
         is AudiobookshelfLoginViewState.Credentials ->
           AudiobookshelfLoginViewState.Address(address = current.serverName)
         is AudiobookshelfLoginViewState.Libraries ->

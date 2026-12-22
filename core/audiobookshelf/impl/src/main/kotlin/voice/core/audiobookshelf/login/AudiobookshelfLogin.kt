@@ -47,6 +47,7 @@ internal constructor(
               FindServerResult.CertificateNotTrusted -> "certificate"
               FindServerResult.NotSetUp -> "not_set_up"
               is FindServerResult.TooOld -> "too_old"
+              is FindServerResult.BehindAccess -> "access"
             },
         ),
       )

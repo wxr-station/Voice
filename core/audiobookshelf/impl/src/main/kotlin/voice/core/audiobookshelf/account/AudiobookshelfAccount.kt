@@ -6,13 +6,17 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import voice.core.analytics.api.Analytics
 import voice.core.audiobookshelf.AudiobookshelfConnection
 import voice.core.audiobookshelf.LibrariesPreview
 import voice.core.audiobookshelf.ServerAccount
+import voice.core.audiobookshelf.access.AccessAuth
+import voice.core.audiobookshelf.access.origin
 import voice.core.audiobookshelf.download.AudiobookshelfDownloads
 import voice.core.audiobookshelf.http.AudiobookshelfHttp
 import voice.core.audiobookshelf.login.LibrariesPreviews
@@ -39,10 +43,14 @@ internal constructor(
   private val currentBookStore: CurrentBookStore,
   private val playerController: PlayerController,
   private val analytics: Analytics,
+  accessAuth: AccessAuth,
 ) : ServerAccount {
 
   override val connection: Flow<AudiobookshelfConnection?> =
-    accountStore.data.map { it?.toConnection() }.distinctUntilChanged()
+    combine(accountStore.data, accessAuth.needsSignIn) { account, needsSignIn ->
+        account?.toConnection(accessEnded = account.serverUrl.toHttpUrl().origin in needsSignIn)
+      }
+      .distinctUntilChanged()
 
   override val serverName: Flow<String?> = connection.map { it?.serverName }.distinctUntilChanged()
 
@@ -81,10 +89,10 @@ internal constructor(
   }
 }
 
-private fun Account.toConnection() =
+private fun Account.toConnection(accessEnded: Boolean) =
   AudiobookshelfConnection(
     serverName = serverName(serverUrl),
     username = username,
     libraryIds = libraryIds,
-    needsLogin = needsLogin,
+    needsLogin = needsLogin || accessEnded,
   )

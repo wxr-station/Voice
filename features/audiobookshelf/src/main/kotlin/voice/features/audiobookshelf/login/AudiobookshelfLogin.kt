@@ -100,12 +100,14 @@ private fun AudiobookshelfLogin(
         .create(origin, renew)
     }
   BackHandler(onBack = viewModel::onBack)
+  LaunchedEffect(viewModel) { viewModel.followAccessSignIn() }
   AudiobookshelfLogin(
     state = viewModel.state,
     origin = origin,
     onBack = viewModel::onBack,
     onAddressChange = viewModel::onAddressChange,
     onFindServer = viewModel::onFindServer,
+    onAccessSignIn = viewModel::onAccessSignIn,
     onUsernameChange = viewModel::onUsernameChange,
     onPasswordChange = viewModel::onPasswordChange,
     onLogin = viewModel::onLogin,
@@ -122,6 +124,7 @@ private fun AudiobookshelfLogin(
   onBack: () -> Unit,
   onAddressChange: (String) -> Unit,
   onFindServer: () -> Unit,
+  onAccessSignIn: () -> Unit,
   onUsernameChange: (String) -> Unit,
   onPasswordChange: (String) -> Unit,
   onLogin: () -> Unit,
@@ -152,6 +155,8 @@ private fun AudiobookshelfLogin(
           )
         },
       )
+    is AudiobookshelfLoginViewState.Access ->
+      AccessStep(state = state, step = step, onBack = onBack, onSignIn = onAccessSignIn)
     is AudiobookshelfLoginViewState.Credentials ->
       OnboardingScaffold(
         step = step,
@@ -423,7 +428,7 @@ private fun ColumnScope.LibrariesDetails(
 }
 
 @Composable
-private fun BusyButton(
+internal fun BusyButton(
   text: String,
   busy: Boolean,
   enabled: Boolean,
@@ -460,6 +465,7 @@ private fun AddressPreview() {
       onBack = {},
       onAddressChange = {},
       onFindServer = {},
+      onAccessSignIn = {},
       onUsernameChange = {},
       onPasswordChange = {},
       onLogin = {},
@@ -489,6 +495,7 @@ private fun LibrariesPreview() {
       onBack = {},
       onAddressChange = {},
       onFindServer = {},
+      onAccessSignIn = {},
       onUsernameChange = {},
       onPasswordChange = {},
       onLogin = {},

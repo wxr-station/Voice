@@ -56,6 +56,7 @@ android {
   flavorDimensions += distributionFlavor
   productFlavors {
     register("foss") {
+      applicationId = "io.github.wxrstation.voice"
       dimension = distributionFlavor
       pluginManager.withPlugin(libs.plugins.crashlytics.get().pluginId) {
         extensions.configure<CrashlyticsExtension>("firebaseCrashlytics") {

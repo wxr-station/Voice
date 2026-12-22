@@ -47,6 +47,8 @@ sealed interface FindServerResult {
   data object NotSetUp : FindServerResult
 
   data class TooOld(val version: String) : FindServerResult
+
+  data class BehindAccess(val serverUrl: String) : FindServerResult
 }
 
 interface PendingLogin {

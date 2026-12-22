@@ -12,6 +12,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import retrofit2.HttpException
 import voice.core.audiobookshelf.AudiobookshelfServer
 import voice.core.audiobookshelf.FindServerResult
+import voice.core.audiobookshelf.access.isAccessChallenge
 import voice.core.audiobookshelf.http.AudiobookshelfHttp
 import voice.core.logging.api.Logger
 
@@ -51,6 +52,10 @@ internal class ServerFinder(private val http: AudiobookshelfHttp) {
           } catch (_: SerializationException) {
             continue
           }
+        val answeredBy = response.raw().request.url
+        if (response.raw().isAccessChallenge() && answeredBy.isHttps) {
+          return@withContext FindServerResult.BehindAccess(answeredBy.toString())
+        }
         val status = response.body()?.takeIf { response.isSuccessful } ?: continue
         if (status.app != "audiobookshelf") continue
         if (!status.isInit) return@withContext FindServerResult.NotSetUp
