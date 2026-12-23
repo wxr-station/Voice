@@ -14,7 +14,7 @@ interface ServerAccount {
 
   suspend fun setLibraries(libraryIds: List<String>)
 
-  suspend fun signOut()
+  suspend fun signOut(keepAccess: Boolean = false)
 }
 
 data class AudiobookshelfConnection(

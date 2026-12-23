@@ -10,6 +10,12 @@ internal sealed interface AudiobookshelfLoginViewState {
     val error: AddressError? = null,
   ) : AudiobookshelfLoginViewState
 
+  data class Access(
+    val address: String,
+    val busy: Boolean = false,
+    val failed: Boolean = false,
+  ) : AudiobookshelfLoginViewState
+
   data class Credentials(
     val serverName: String,
     val username: String = "",

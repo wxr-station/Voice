@@ -52,6 +52,8 @@ develocity {
   buildScan {
     termsOfUseUrl = "https://gradle.com/terms-of-service"
     termsOfUseAgree = "yes"
+    // guard: a scan is public and names the user, the machine and its folders
+    publishing.onlyIf { false }
   }
 }
 

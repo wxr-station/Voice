@@ -6,13 +6,17 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import voice.core.analytics.api.Analytics
 import voice.core.audiobookshelf.AudiobookshelfConnection
 import voice.core.audiobookshelf.LibrariesPreview
 import voice.core.audiobookshelf.ServerAccount
+import voice.core.audiobookshelf.access.AccessAuth
+import voice.core.audiobookshelf.access.origin
 import voice.core.audiobookshelf.download.AudiobookshelfDownloads
 import voice.core.audiobookshelf.http.AudiobookshelfHttp
 import voice.core.audiobookshelf.login.LibrariesPreviews
@@ -39,10 +43,14 @@ internal constructor(
   private val currentBookStore: CurrentBookStore,
   private val playerController: PlayerController,
   private val analytics: Analytics,
+  private val accessAuth: AccessAuth,
 ) : ServerAccount {
 
   override val connection: Flow<AudiobookshelfConnection?> =
-    accountStore.data.map { it?.toConnection() }.distinctUntilChanged()
+    combine(accountStore.data, accessAuth.needsSignIn) { account, needsSignIn ->
+        account?.toConnection(accessEnded = account.serverUrl.toHttpUrl().origin in needsSignIn)
+      }
+      .distinctUntilChanged()
 
   override val serverName: Flow<String?> = connection.map { it?.serverName }.distinctUntilChanged()
 
@@ -58,7 +66,7 @@ internal constructor(
     sync.sync(force = true)
   }
 
-  override suspend fun signOut() {
+  override suspend fun signOut(keepAccess: Boolean) {
     val account = accountStore.data.first() ?: return
     analytics.event("audiobookshelf_signed_out")
     // order: without the account no sync starts anymore, and the one that may still run would bring
@@ -78,13 +86,14 @@ internal constructor(
     try {
       @Suppress("RETURN_VALUE_NOT_USED") http.api(account.serverUrl).logout(account.refreshToken)
     } catch (_: IOException) {}
+    if (!keepAccess) accessAuth.forget(account.serverUrl.toHttpUrl().origin)
   }
 }
 
-private fun Account.toConnection() =
+private fun Account.toConnection(accessEnded: Boolean) =
   AudiobookshelfConnection(
     serverName = serverName(serverUrl),
     username = username,
     libraryIds = libraryIds,
-    needsLogin = needsLogin,
+    needsLogin = needsLogin || accessEnded,
   )
