@@ -7,10 +7,13 @@ import io.mockk.spyk
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
@@ -51,6 +54,12 @@ class ProgressSyncTest {
   private val chapters = item.chapters()!!
   private val bookId = BookId("abs://item/item")
   private val syncedProgress = MemoryDataStore<Map<String, SyncedProgress>>(emptyMap())
+  private val clock =
+    object : Clock {
+      var now = Instant.fromEpochMilliseconds(1_000_000)
+
+      override fun now() = now
+    }
 
   @Before
   fun setUp() {
@@ -323,6 +332,237 @@ class ProgressSyncTest {
     assertEquals(0, repo.get(bookId)!!.position)
   }
 
+  @Test
+  fun `a sent place remembers when the server took it`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    val sync = progressSync(repo)
+    server.enqueue(MockResponse(code = 500))
+    server.enqueue(MockResponse(code = 200))
+
+    assertEquals(false, sync.push(account, bookId))
+    assertEquals(setOf(bookId), sync.unsent.value)
+
+    clock.now = Instant.fromEpochMilliseconds(2_000_000)
+    assertEquals(true, sync.push(account, bookId))
+    assertEquals(emptySet(), sync.unsent.value)
+    val synced = syncedProgress.data.first().getValue(bookId.value)
+    assertEquals(2_000_000, synced.confirmedAt)
+    assertEquals(false, synced.fromOtherDevice)
+  }
+
+  @Test
+  fun `a place the server agrees with counts as confirmed`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(30_000, finished = false, serverLastUpdate = 10))
+    }
+
+    progressSync(repo).syncAll(account, listOf(serverProgress(currentTime = 30.0, lastUpdate = 10)))
+
+    assertEquals(0, server.requestCount)
+    assertEquals(1_000_000, syncedProgress.data.first().getValue(bookId.value).confirmedAt)
+  }
+
+  @Test
+  fun `a place from another device is marked as such`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 0))
+
+    progressSync(repo).syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+
+    val synced = syncedProgress.data.first().getValue(bookId.value)
+    assertEquals(true, synced.fromOtherDevice)
+    assertEquals(1_000_000, synced.confirmedAt)
+  }
+
+  @Test
+  fun `a failed sync keeps the time of the last confirmed place`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 60_000))
+    syncedProgress.updateData {
+      mapOf(
+        bookId.value to
+          SyncedProgress(30_000, finished = false, serverLastUpdate = 10, confirmedAt = 500),
+      )
+    }
+    server.enqueue(MockResponse(code = 502))
+    val sync = progressSync(repo)
+
+    assertFalse(sync.syncAll(account, listOf(serverProgress(currentTime = 30.0, lastUpdate = 10))))
+
+    assertEquals(500, syncedProgress.data.first().getValue(bookId.value).confirmedAt)
+    assertEquals(setOf(bookId), sync.unsent.value)
+  }
+
+  @Test
+  fun `a playing book isn't confirmed by its stored place`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(30_000, finished = false, serverLastUpdate = 10))
+    }
+    val playStateManager =
+      PlayStateManager().apply { playState = PlayStateManager.PlayState.Playing(bookId) }
+
+    progressSync(repo, playStateManager = playStateManager)
+      .syncAll(account, listOf(serverProgress(currentTime = 30.0, lastUpdate = 10)))
+
+    assertNull(syncedProgress.data.first().getValue(bookId.value).confirmedAt)
+  }
+
+  @Test
+  fun `a place the server lost isn't confirmed anymore`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    syncedProgress.updateData {
+      mapOf(
+        bookId.value to
+          SyncedProgress(30_000, finished = false, serverLastUpdate = 10, confirmedAt = 500),
+      )
+    }
+
+    progressSync(repo).syncAll(account, emptyList())
+
+    assertNull(syncedProgress.data.first().getValue(bookId.value).confirmedAt)
+  }
+
+  @Test
+  fun `a redirect to a sign-in page doesn't count as sent`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    server.enqueue(
+      MockResponse(code = 302, headers = okhttp3.Headers.headersOf("Location", "/login")),
+    )
+    server.enqueue(MockResponse(code = 200, body = "<html>Sign in</html>"))
+    val sync = progressSync(repo)
+
+    assertEquals(false, sync.push(account, bookId))
+    assertNull(syncedProgress.data.first()[bookId.value])
+    assertEquals(setOf(bookId), sync.unsent.value)
+  }
+
+  @Test
+  fun `a move from another device can go back to the place of this phone`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))
+    }
+    val sync = progressSync(repo)
+
+    sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+    assertEquals(20_000, syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+    assertEquals(80_000, repo.get(bookId)!!.position)
+
+    assertTrue(sync.dismissMoved(account = null, bookId, previousMs = 20_000, undo = true))
+    assertNull(syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+    assertEquals(20_000, repo.get(bookId)!!.position)
+  }
+
+  @Test
+  fun `a dismissed move keeps the new place`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))
+    }
+    val sync = progressSync(repo)
+
+    sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+    sync.dismissMoved(account = null, bookId, previousMs = 20_000, undo = false)
+
+    assertNull(syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+    assertEquals(80_000, repo.get(bookId)!!.position)
+  }
+
+  @Test
+  fun `a send time from a clock that went back doesn't hold off the server`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(
+        bookId.value to
+          SyncedProgress(20_000, finished = false, serverLastUpdate = 5, confirmedAt = 9_000_000),
+      )
+    }
+
+    progressSync(repo)
+      .syncAll(
+        account,
+        listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)),
+        fetchedAt = 900_000,
+      )
+
+    assertEquals(80_000, repo.get(bookId)!!.position)
+  }
+
+  @Test
+  fun `a first sign-in has no move to tell`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 0))
+
+    progressSync(repo).syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+
+    assertNull(syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+    assertEquals(80_000, repo.get(bookId)!!.position)
+  }
+
+  @Test
+  fun `a second move keeps the place this phone had`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))
+    }
+    val sync = progressSync(repo)
+
+    sync.syncAll(account, listOf(serverProgress(currentTime = 50.0, lastUpdate = 10)))
+    sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 20)))
+
+    assertEquals(20_000, syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+  }
+
+  @Test
+  fun `an old undo doesn't go back past a newer move`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))
+    }
+    val sync = progressSync(repo)
+    sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+
+    sync.dismissMoved(account = null, bookId, previousMs = 10_000, undo = true)
+
+    assertEquals(20_000, syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+    assertEquals(80_000, repo.get(bookId)!!.position)
+  }
+
+  @Test
+  fun `an undo doesn't move a playing book`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))
+    }
+    val playStateManager = PlayStateManager()
+    val sync = progressSync(repo, playStateManager = playStateManager)
+    sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+    playStateManager.playState = PlayStateManager.PlayState.Playing(bookId)
+
+    sync.dismissMoved(account = null, bookId, previousMs = 20_000, undo = true)
+
+    assertEquals(80_000, repo.get(bookId)!!.position)
+  }
+
+  @Test
+  // platform: runTest skips time, so the timeout would end the real request at once
+  fun `an undo waits when the server moved on since`() = runBlocking {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))
+    }
+    val sync = progressSync(repo)
+    sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+    server.enqueue(
+      MockResponse(
+        code = 200,
+        body = """{"libraryItemId":"item","duration":120.0,"currentTime":100.0,"lastUpdate":30}""",
+      ),
+    )
+
+    assertFalse(sync.dismissMoved(account, bookId, previousMs = 20_000, undo = true))
+    assertEquals(80_000, repo.get(bookId)!!.position)
+  }
+
   private fun player(
     positionMs: Long,
     isPlaying: Boolean,
@@ -342,6 +582,7 @@ class ProgressSyncTest {
     playerController: PlayerController = mockk {
       coEvery { livePlaybackState(any()) } returns null
     },
+    playStateManager: PlayStateManager = PlayStateManager(),
   ): ProgressSync {
     val accountStore = MemoryDataStore<Account?>(account)
     return ProgressSync(
@@ -352,8 +593,9 @@ class ProgressSyncTest {
         ),
       bookRepository = repo,
       syncedProgressStore = SyncedProgressStore(syncedProgress),
-      playStateManager = PlayStateManager(),
+      playStateManager = playStateManager,
       playerController = playerController,
+      clock = clock,
     )
   }
 

@@ -37,6 +37,7 @@ internal data class Preferences(
   val downloadOverMobileData: Boolean = false,
   val deviceId: String? = null,
   val askedForNotifications: Boolean = false,
+  val lastSyncAt: Long? = null,
 )
 
 /**
@@ -48,6 +49,10 @@ internal data class SyncedProgress(
   val positionMs: Long,
   val finished: Boolean,
   val serverLastUpdate: Long,
+  val confirmedAt: Long? = null,
+  val fromOtherDevice: Boolean = false,
+  val movedFromMs: Long? = null,
+  val sentHere: Boolean = false,
 )
 
 @SingleIn(AppScope::class)

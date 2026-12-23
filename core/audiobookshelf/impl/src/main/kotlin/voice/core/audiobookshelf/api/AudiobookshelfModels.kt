@@ -186,3 +186,44 @@ internal data class SessionSyncRequest(
   val timeListened: Double,
   val duration: Double,
 )
+
+/** order: The server lists the newest session first. */
+@Serializable
+internal data class ListeningSessionsResponse(
+  val sessions: List<AbsListeningSession> = emptyList(),
+)
+
+@Serializable
+internal data class AbsListeningSession(
+  val currentTime: Double = 0.0,
+  val updatedAt: Long = 0,
+  val deviceInfo: AbsDeviceInfo? = null,
+)
+
+@Serializable
+internal data class AbsDeviceInfo(
+  val deviceId: String? = null,
+  val clientName: String? = null,
+  val deviceName: String? = null,
+)
+
+/** format: Times are in seconds and may be null, percent is on the scale of the audio. */
+@Serializable
+internal data class ReadingSourcesResponse(
+  val current: ReadingSourcesCurrent,
+  val sources: List<ReadingSource> = emptyList(),
+)
+
+@Serializable
+internal data class ReadingSourcesCurrent(
+  val percent: Double? = null,
+  val source: String? = null,
+)
+
+@Serializable
+internal data class ReadingSource(
+  val id: String,
+  val app: String? = null,
+  val device: String? = null,
+  val at: Long? = null,
+)

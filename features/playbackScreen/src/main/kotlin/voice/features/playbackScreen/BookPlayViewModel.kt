@@ -28,6 +28,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import voice.core.analytics.api.Analytics
 import voice.core.audiobookshelf.ServerLibrary
+import voice.core.audiobookshelf.ServerSyncStatus
 import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
 import voice.core.data.Book
@@ -88,6 +89,7 @@ class BookPlayViewModel(
   private val lastPlaybackSpeedStore: LastPlaybackSpeedStore,
   private val playerTimesStore: PlayerTimesStore,
   private val analytics: Analytics,
+  private val serverSyncStatus: ServerSyncStatus,
   @Assisted private val bookId: BookId,
 ) {
 
@@ -163,6 +165,8 @@ class BookPlayViewModel(
     }
       .collectAsState(initial = emptySet())
       .value
+    val placeSync =
+      remember(bookId) { serverSyncStatus.place(bookId) }.collectAsState(initial = null).value
     // guard: a book counts as completed in its last seconds, and a pause there would rewind it
     val nextBook =
       if (book.category == BookCategory.FINISHED && !isPlaying) {
@@ -210,6 +214,7 @@ class BookPlayViewModel(
           )
         },
       times = times,
+      placeSync = placeSync,
     )
   }
 

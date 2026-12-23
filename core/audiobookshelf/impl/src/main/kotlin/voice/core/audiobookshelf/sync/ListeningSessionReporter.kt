@@ -132,7 +132,7 @@ internal class ListeningSessionReporter(
             session = Session(it, bookId)
           }
       val response = api.syncSession(sessionId, request)
-      if (response.isSuccessful) {
+      if (response.reachedServer()) {
         progressSync.markSent(book)
         return@withLock
       }
@@ -144,6 +144,7 @@ internal class ListeningSessionReporter(
     } catch (e: SerializationException) {
       Logger.w(e, "Could not start a listening session")
     }
+    progressSync.markUnsent(bookId)
     @Suppress("RETURN_VALUE_NOT_USED") progressSync.push(account, bookId)
   }
 

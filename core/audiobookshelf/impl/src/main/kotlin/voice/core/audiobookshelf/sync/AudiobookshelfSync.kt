@@ -10,6 +10,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.io.IOException
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -32,6 +33,7 @@ import retrofit2.HttpException
 import voice.core.audiobookshelf.ServerReachability
 import voice.core.audiobookshelf.account.Account
 import voice.core.audiobookshelf.account.AccountStore
+import voice.core.audiobookshelf.account.PreferencesStore
 import voice.core.audiobookshelf.download.AudiobookshelfDownloads
 import voice.core.audiobookshelf.http.AudiobookshelfHttp
 import voice.core.data.BookId
@@ -58,6 +60,8 @@ internal constructor(
   private val contentRepo: BookContentRepo,
   private val playStateManager: PlayStateManager,
   private val context: Context,
+  private val preferencesStore: PreferencesStore,
+  private val clock: Clock,
 ) {
 
   // guard: a sync must never take the app down, whatever the server answers
@@ -82,6 +86,9 @@ internal constructor(
 
   public val reachability: StateFlow<ServerReachability>
     field = MutableStateFlow(ServerReachability.Unknown)
+
+  internal val online: StateFlow<Boolean>
+    field = MutableStateFlow(false)
 
   internal fun start() {
     if (started) return
@@ -147,11 +154,15 @@ internal constructor(
       syncLibrary(account)
       // order: the library sync can take a while, the progress fetched after it is as fresh as it
       // gets
+      val fetchedAt = clock.now().toEpochMilliseconds()
       val user = api.me()
       val books = bookRepository.all()
-      progressSync.syncAll(account, user.mediaProgress)
+      val allSent = progressSync.syncAll(account, user.mediaProgress, fetchedAt)
       bookmarkSync.sync(account, user.bookmarks, books)
       lastSyncAt = SystemClock.elapsedRealtime()
+      if (allSent) {
+        preferencesStore.updateData { it.copy(lastSyncAt = clock.now().toEpochMilliseconds()) }
+      }
     } catch (e: IOException) {
       Logger.d("Could not reach the server: ${e::class.simpleName}")
       reachability.value = ServerReachability.Unreachable
@@ -232,17 +243,21 @@ internal constructor(
           } else if (!validated && network == validatedNetwork) {
             validatedNetwork = null
           }
+          online.value = validatedNetwork != null
         }
 
         override fun onLost(network: Network) {
           if (network == validatedNetwork) validatedNetwork = null
+          online.value = validatedNetwork != null
           reachability.value = ServerReachability.Unreachable
         }
       },
     )
   }
 
-  internal fun onSignedOut() {
+  internal suspend fun onSignedOut() {
     reachability.value = ServerReachability.Unknown
+    lastSyncAt = null
+    preferencesStore.updateData { it.copy(lastSyncAt = null) }
   }
 }

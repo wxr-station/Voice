@@ -178,6 +178,7 @@ class BookPlayViewModelTest {
       lastPlaybackSpeedStore = LastPlaybackSpeedStore(MemoryDataStore(1F)),
       playerTimesStore = PlayerTimesStore(MemoryDataStore(PlayerTimes())),
       analytics = analytics,
+      serverSyncStatus = mockk { every { place(any()) } returns flowOf(null) },
     )
 
   @Test
@@ -1134,6 +1135,7 @@ class BookPlayViewModelTest {
       lastPlaybackSpeedStore = LastPlaybackSpeedStore(MemoryDataStore(lastPlaybackSpeed)),
       playerTimesStore = PlayerTimesStore(playerTimes),
       analytics = analytics,
+      serverSyncStatus = mockk { every { place(any()) } returns flowOf(null) },
     )
   }
 }

@@ -63,6 +63,10 @@ internal class AccessAuth(
       .addNetworkInterceptor(TokenInterceptor())
       .build()
 
+  /** guard: Sends the token only, so a refusal by a service next to the server changes nothing. */
+  fun withTokenOnly(client: OkHttpClient): OkHttpClient =
+    client.newBuilder().addNetworkInterceptor(TokenInterceptor()).build()
+
   // guard: a network interceptor runs for each redirect on its own, so the token never follows one
   // to another server
   private inner class TokenInterceptor : Interceptor {

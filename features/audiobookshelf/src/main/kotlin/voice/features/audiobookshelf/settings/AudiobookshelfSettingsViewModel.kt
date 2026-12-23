@@ -8,12 +8,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.zacsweers.metro.Inject
+import kotlin.time.Instant
 import kotlinx.coroutines.launch
 import voice.core.audiobookshelf.AudiobookshelfConnection
 import voice.core.audiobookshelf.ServerAccount
 import voice.core.audiobookshelf.ServerDownloads
 import voice.core.audiobookshelf.ServerLibrary
 import voice.core.audiobookshelf.ServerReachability
+import voice.core.audiobookshelf.ServerSyncStatus
 import voice.core.audiobookshelf.download.BookDownloadState
 import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
@@ -28,6 +30,7 @@ class AudiobookshelfSettingsViewModel(
   private val serverLibrary: ServerLibrary,
   private val downloads: ServerDownloads,
   private val navigator: Navigator,
+  private val serverSyncStatus: ServerSyncStatus,
   dispatcherProvider: DispatcherProvider,
 ) {
 
@@ -45,6 +48,7 @@ class AudiobookshelfSettingsViewModel(
       .collectAsState(initial = null)
     val reachability by serverLibrary.reachability.collectAsState()
     val syncing by serverLibrary.syncing.collectAsState()
+    val lastSyncAt by remember { serverSyncStatus.lastSyncAt }.collectAsState(initial = null)
     val usedBytes by remember { downloads.usedBytes }.collectAsState(initial = 0L)
     val books by remember { downloads.books }.collectAsState(initial = emptyList())
     val downloadOverMobileData by remember {
@@ -79,6 +83,7 @@ class AudiobookshelfSettingsViewModel(
         },
       downloadOverMobileData = downloadOverMobileData,
       confirmSignOut = confirmSignOut,
+      lastSyncAt = lastSyncAt,
     )
   }
 
@@ -175,6 +180,7 @@ internal data class AudiobookshelfSettingsViewState(
   val downloads: List<DownloadViewState> = emptyList(),
   val downloadOverMobileData: Boolean,
   val confirmSignOut: Boolean,
+  val lastSyncAt: Instant? = null,
 ) {
   val selectedLibraryIds: List<String>
     get() = libraries.orEmpty().filter { it.selected }.map { it.id }

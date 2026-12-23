@@ -2,6 +2,7 @@ package voice.features.playbackScreen
 
 import androidx.compose.runtime.Immutable
 import kotlin.time.Duration
+import voice.core.audiobookshelf.PlaceSync
 import voice.core.data.BookId
 import voice.core.playback.misc.Decibel
 
@@ -29,6 +30,7 @@ data class BookPlayViewState(
   val unavailable: Boolean = false,
   val upNext: UpNextViewState? = null,
   val times: PlayerTimes = PlayerTimes(),
+  val placeSync: PlaceSync? = null,
 ) {
 
   @Immutable

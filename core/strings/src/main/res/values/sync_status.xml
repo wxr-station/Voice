@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Under the title on the player. %s is a time like "2 min. ago" or "Dec 20". -->
+    <string name="sync_status_synced" translatable="false">Synced %s</string>
+    <!-- Under the title on the player, when the place came from the server, played there on another device. %s is a time like "2 min. ago". -->
+    <string name="sync_status_from_other_device" translatable="false">Place from another device, synced %s</string>
+    <!-- Takes the place of %s above, for a time less than a minute ago. -->
+    <string name="sync_status_just_now" translatable="false">just now</string>
+    <!-- Under the title on the player, when the place didn't go up to the server yet. -->
+    <string name="sync_status_pending" translatable="false">Not synced yet</string>
+    <string name="sync_status_offline" translatable="false">Not synced, you\'re offline</string>
+    <string name="sync_status_unreachable" translatable="false">Not synced, can\'t reach the server</string>
+    <string name="sync_status_signed_out" translatable="false">Not synced, sign in again</string>
+    <!-- Click label of the sync line on the player, for TalkBack. -->
+    <string name="sync_details_open" translatable="false">Show sync details</string>
+    <string name="sync_details_title" translatable="false">Your place</string>
+    <string name="sync_details_this_phone" translatable="false">On this phone</string>
+    <string name="sync_details_server" translatable="false">On the server</string>
+    <!-- The device and app of the last listening session the server knows for this book. -->
+    <string name="sync_details_last_session" translatable="false">Last listening session</string>
+    <!-- %1$s is a place in the book like 1:02:31, %2$s a time like "yesterday at 6:30 AM". -->
+    <string name="sync_details_place_synced" translatable="false">%1$s, synced %2$s</string>
+    <!-- %s is like "Voice on this phone" or "Abs Android on Amazon KFTRWI". -->
+    <string name="sync_details_from" translatable="false">From %s</string>
+    <!-- %1$s is like "KOReader on Kindle", %2$s a time like "yesterday at 10:32 PM", when the place moved there. -->
+    <string name="sync_details_from_at" translatable="false">From %1$s, %2$s</string>
+    <!-- The server has no session for the app that moved the place, so it can't say which. -->
+    <string name="sync_details_from_other_app" translatable="false">From another app</string>
+    <string name="sync_details_this_device" translatable="false">Voice on this phone</string>
+    <!-- %1$s is an app like "Abs Android", %2$s a device like "Amazon KFTRWI". -->
+    <string name="sync_details_app_on_device" translatable="false">%1$s on %2$s</string>
+    <!-- %1$s is a place in the book like 1:02:31, %2$s a time like "yesterday at 10:32 PM". -->
+    <string name="sync_details_place_at" translatable="false">%1$s, %2$s</string>
+    <string name="sync_details_today" translatable="false">today at %s</string>
+    <string name="sync_details_yesterday" translatable="false">yesterday at %s</string>
+    <string name="sync_details_nothing" translatable="false">Nothing yet</string>
+    <string name="sync_details_unreachable" translatable="false">Can\'t reach the server to check</string>
+    <string name="sync_details_signed_out" translatable="false">Sign in again to check</string>
+    <string name="sync_details_sync_now" translatable="false">Sync now</string>
+    <!-- Title of the popup when Voice opens after another device moved the place of a book. -->
+    <string name="place_moved_title" translatable="false">Your place moved</string>
+    <!-- %1$s is a place like 1:02:31, %2$s a time like "yesterday at 10:32 PM". -->
+    <string name="place_moved_now" translatable="false">Now at %1$s, synced %2$s.</string>
+    <!-- %s is a place like 58:10. -->
+    <string name="place_moved_before" translatable="false">This phone was at %s.</string>
+    <!-- Button that takes this phone back to its own place. %s is a place like 58:10. -->
+    <string name="place_moved_undo" translatable="false">Back to %s</string>
+    <string name="place_moved_ok" translatable="false">OK</string>
+    <!-- On the server settings. %s is a time like "2 min. ago". -->
+    <string name="sync_status_last_synced" translatable="false">Last synced %s</string>
+</resources>

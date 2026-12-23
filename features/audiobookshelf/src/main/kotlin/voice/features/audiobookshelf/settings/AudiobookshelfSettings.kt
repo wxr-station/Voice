@@ -82,6 +82,8 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.IntoSet
 import dev.zacsweers.metro.Provides
 import java.text.NumberFormat
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.launch
 import voice.core.audiobookshelf.download.BookDownloadState
 import voice.core.audiobookshelf.download.WaitingFor
@@ -97,6 +99,7 @@ import voice.core.ui.plus
 import voice.core.ui.rememberAnimationClock
 import voice.core.ui.rememberCoverThumbnailRequest
 import voice.core.ui.segmentedShape
+import voice.core.ui.syncedAgo
 import voice.navigation.Destination
 import voice.navigation.NavEntryProvider
 
@@ -355,6 +358,14 @@ private fun ServerIsland(
         ServerStatus.Connected,
         ServerStatus.Syncing -> Unit
       }
+    }
+    viewState.lastSyncAt?.let { at ->
+      Text(
+        text = stringResource(StringsR.string.sync_status_last_synced, syncedAgo(at)),
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+      )
     }
   }
 }
@@ -707,6 +718,7 @@ private fun AudiobookshelfSettingsPreview() {
             ),
           downloadOverMobileData = false,
           confirmSignOut = false,
+          lastSyncAt = Clock.System.now() - 3.minutes,
         ),
       onBack = {},
       onLibraryToggle = {},
