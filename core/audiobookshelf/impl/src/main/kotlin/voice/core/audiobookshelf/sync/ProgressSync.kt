@@ -202,8 +202,13 @@ internal class ProgressSync(
         }
       }
     }
+    val moved = book.movedAwayFrom(serverProgress)
     changes.synced[book.id.value] =
-      serverProgress.copy(confirmedAt = now(), fromOtherDevice = book.movedAwayFrom(serverProgress))
+      serverProgress.copy(
+        confirmedAt = now(),
+        fromOtherDevice = moved,
+        movedFromMs = book.position.takeIf { moved },
+      )
     unsent.update { it - book.id }
   }
 
@@ -261,6 +266,24 @@ internal class ProgressSync(
     progress: SyncedProgress,
   ) {
     syncedProgressStore.updateData { it + (bookId.value to progress) }
+  }
+
+  suspend fun dismissMoved(
+    bookId: BookId,
+    undo: Boolean,
+  ) = mutex.withLock {
+    val synced = syncedProgressStore.data.first()[bookId.value] ?: return@withLock
+    val previous = synced.movedFromMs ?: return@withLock
+    remember(bookId, synced.copy(movedFromMs = null))
+    if (!undo) return@withLock
+    val book = bookRepository.get(bookId) ?: return@withLock
+    val position = book.positionAt(previous)
+    if (playerController.livePlaybackState(bookId) != null) {
+      playerController.setPosition(time = position.positionInChapter, id = position.chapterId)
+    }
+    bookRepository.updateBook(bookId) {
+      it.copy(currentChapter = position.chapterId, positionInChapter = position.positionInChapter)
+    }
   }
 
   suspend fun forget(bookIds: Set<BookId>) {

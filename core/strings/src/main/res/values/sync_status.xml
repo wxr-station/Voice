@@ -35,6 +35,15 @@
     <string name="sync_details_unreachable" translatable="false">Can\'t reach the server to check</string>
     <string name="sync_details_signed_out" translatable="false">Sign in again to check</string>
     <string name="sync_details_sync_now" translatable="false">Sync now</string>
+    <!-- Title of the popup when Voice opens after another device moved the place of a book. -->
+    <string name="place_moved_title" translatable="false">Your place moved</string>
+    <!-- %1$s is a place like 1:02:31, %2$s a time like "yesterday at 10:32 PM". -->
+    <string name="place_moved_now" translatable="false">Now at %1$s, synced %2$s.</string>
+    <!-- %s is a place like 58:10. -->
+    <string name="place_moved_before" translatable="false">This phone was at %s.</string>
+    <!-- Button that takes this phone back to its own place. %s is a place like 58:10. -->
+    <string name="place_moved_undo" translatable="false">Back to %s</string>
+    <string name="place_moved_ok" translatable="false">OK</string>
     <!-- On the server settings. %s is a time like "2 min. ago". -->
     <string name="sync_status_last_synced" translatable="false">Last synced %s</string>
 </resources>

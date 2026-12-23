@@ -434,6 +434,38 @@ class ProgressSyncTest {
     assertEquals(setOf(bookId), sync.unsent.value)
   }
 
+  @Test
+  fun `a move from another device can go back to the place of this phone`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))
+    }
+    val sync = progressSync(repo)
+
+    sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+    assertEquals(20_000, syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+    assertEquals(80_000, repo.get(bookId)!!.position)
+
+    sync.dismissMoved(bookId, undo = true)
+    assertNull(syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+    assertEquals(20_000, repo.get(bookId)!!.position)
+  }
+
+  @Test
+  fun `a dismissed move keeps the new place`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))
+    }
+    val sync = progressSync(repo)
+
+    sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+    sync.dismissMoved(bookId, undo = false)
+
+    assertNull(syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+    assertEquals(80_000, repo.get(bookId)!!.position)
+  }
+
   private fun player(
     positionMs: Long,
     isPlaying: Boolean,

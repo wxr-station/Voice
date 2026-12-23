@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
 import voice.core.audiobookshelf.LastSession
+import voice.core.audiobookshelf.PlaceMoved
 import voice.core.audiobookshelf.PlaceSync
 import voice.core.audiobookshelf.ServerAccount
 import voice.core.audiobookshelf.ServerPlace
@@ -128,6 +129,43 @@ internal constructor(
       Logger.w(e, "The server answered the sync details in an unexpected way")
       SyncDetails.Unreachable
     }
+  }
+
+  override val placeMoved: Flow<PlaceMoved?> =
+    combine(
+        syncedProgressStore.data,
+        bookRepository.flow(),
+        playStateManager.playStateFlow,
+      ) { synced, books, playState ->
+        // ux: never over a book that plays
+        if (playState is PlayStateManager.PlayState.Playing) return@combine null
+        books
+          .mapNotNull { book ->
+            val progress = synced[book.id.value] ?: return@mapNotNull null
+            val previous = progress.movedFromMs ?: return@mapNotNull null
+            // guard: a place moved here since then is newer than the move
+            if (book.movedAwayFrom(progress)) return@mapNotNull null
+            progress.serverLastUpdate to
+              PlaceMoved(
+                bookId = book.id,
+                title = book.name,
+                positionMs = book.position,
+                previousPositionMs = previous,
+                durationMs = book.duration,
+                at =
+                  progress.serverLastUpdate.takeIf { it > 0 }?.let(Instant::fromEpochMilliseconds),
+              )
+          }
+          .maxByOrNull { it.first }
+          ?.second
+      }
+      .distinctUntilChanged()
+
+  override suspend fun dismissPlaceMoved(
+    bookId: BookId,
+    undo: Boolean,
+  ) {
+    progressSync.dismissMoved(bookId, undo)
   }
 
   override val lastSyncAt: Flow<Instant?> =

@@ -13,7 +13,24 @@ interface ServerSyncStatus {
 
   /** product: Asks the server, so the listener can check the place before they switch devices. */
   suspend fun details(bookId: BookId): SyncDetails
+
+  /** product: A place another device moved, until the listener dismisses it or plays. */
+  val placeMoved: Flow<PlaceMoved?>
+
+  suspend fun dismissPlaceMoved(
+    bookId: BookId,
+    undo: Boolean,
+  )
 }
+
+data class PlaceMoved(
+  val bookId: BookId,
+  val title: String,
+  val positionMs: Long,
+  val previousPositionMs: Long,
+  val durationMs: Long,
+  val at: Instant?,
+)
 
 sealed interface SyncDetails {
 

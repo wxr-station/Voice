@@ -149,14 +149,7 @@ private fun PlaceSyncDetails(
                 stringResource(StringsR.string.sync_details_place_synced, time, clockTime(at))
               } ?: time
             } ?: stringResource(StringsR.string.sync_details_nothing),
-          detail =
-            server?.let {
-              if (it.fromLastSession && session != null) {
-                stringResource(StringsR.string.sync_details_from, sessionText(session))
-              } else {
-                stringResource(StringsR.string.sync_details_from_other_app)
-              }
-            },
+          detail = sourceText(details),
         )
         if (session != null && server?.fromLastSession != true) {
           DetailRow(
@@ -247,5 +240,16 @@ private fun PlaceSyncDetailsPreview() {
       syncing = false,
       onSyncNow = {},
     )
+  }
+}
+
+@Composable
+internal fun sourceText(details: SyncDetails.Loaded): String? {
+  val server = details.server ?: return null
+  val session = details.lastSession
+  return if (server.fromLastSession && session != null) {
+    stringResource(StringsR.string.sync_details_from, sessionText(session))
+  } else {
+    stringResource(StringsR.string.sync_details_from_other_app)
   }
 }

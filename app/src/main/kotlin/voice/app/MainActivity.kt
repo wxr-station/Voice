@@ -53,6 +53,7 @@ import voice.core.ui.SplashScreenHolds
 import voice.core.ui.ThemeColorSchemeStore
 import voice.core.ui.ThemeModeStore
 import voice.core.ui.VoiceTheme
+import voice.features.playbackScreen.view.PlaceMovedPopup
 import voice.features.review.ReviewFeature
 import voice.navigation.Destination
 import voice.navigation.NavigationCommand
@@ -189,6 +190,7 @@ class MainActivity : AppCompatActivity() {
             )
           }
         }
+        PlaceMovedPopup()
 
         LaunchedEffect(navigator) {
           navigator.navigationCommands.collect { command ->
