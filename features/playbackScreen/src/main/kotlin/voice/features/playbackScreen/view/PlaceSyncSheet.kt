@@ -246,6 +246,19 @@ private fun PlaceSyncDetailsPreview() {
 @Composable
 internal fun sourceText(details: SyncDetails.Loaded): String? {
   val server = details.server ?: return null
+  server.source?.let { source ->
+    val app = source.app
+    val device = source.device
+    val who =
+      if (app != null && device != null) {
+        stringResource(StringsR.string.sync_details_app_on_device, app, device)
+      } else {
+        app ?: device.orEmpty()
+      }
+    return source.at?.let {
+      stringResource(StringsR.string.sync_details_from_at, who, clockTime(it))
+    } ?: stringResource(StringsR.string.sync_details_from, who)
+  }
   val session = details.lastSession
   return if (server.fromLastSession && session != null) {
     stringResource(StringsR.string.sync_details_from, sessionText(session))

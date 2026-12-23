@@ -52,6 +52,14 @@ data class ServerPlace(
   val positionMs: Long,
   val updatedAt: Instant?,
   val fromLastSession: Boolean,
+  val source: PlaceSource? = null,
+)
+
+/** product: The app and device that last moved the place, when the server can tell. */
+data class PlaceSource(
+  val app: String?,
+  val device: String?,
+  val at: Instant?,
 )
 
 data class LastSession(

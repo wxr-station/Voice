@@ -16,10 +16,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
 import voice.core.audiobookshelf.LastSession
 import voice.core.audiobookshelf.PlaceMoved
+import voice.core.audiobookshelf.PlaceSource
 import voice.core.audiobookshelf.PlaceSync
 import voice.core.audiobookshelf.ServerAccount
 import voice.core.audiobookshelf.ServerPlace
@@ -30,6 +32,8 @@ import voice.core.audiobookshelf.account.AccountStore
 import voice.core.audiobookshelf.account.PreferencesStore
 import voice.core.audiobookshelf.account.SyncedProgress
 import voice.core.audiobookshelf.account.SyncedProgressStore
+import voice.core.audiobookshelf.api.AbsMediaProgress
+import voice.core.audiobookshelf.api.AudiobookshelfApi
 import voice.core.audiobookshelf.http.AudiobookshelfHttp
 import voice.core.audiobookshelf.itemId
 import voice.core.data.Book
@@ -106,6 +110,7 @@ internal constructor(
               fromLastSession =
                 session != null &&
                   abs(session.currentTime - it.currentTime) <= SESSION_MATCH_SECONDS,
+              source = readingSource(api, itemId, it),
             )
           },
         lastSession =
@@ -177,6 +182,39 @@ internal constructor(
       .map { it?.let(Instant::fromEpochMilliseconds) }
 }
 
+// guard: the service may be missing or down, then the details stay as Audiobookshelf has them
+internal suspend fun readingSource(
+  api: AudiobookshelfApi,
+  itemId: String,
+  progress: AbsMediaProgress,
+): PlaceSource? {
+  if (progress.duration <= 0) return null
+  val response =
+    try {
+      withTimeoutOrNull(READING_SOURCES_TIMEOUT) { api.readingSources(itemId) }
+    } catch (e: IOException) {
+      Logger.d("Could not load the reading sources: ${e::class.simpleName}")
+      null
+    } catch (e: SerializationException) {
+      Logger.d("The reading sources came in an unexpected form")
+      null
+    } ?: return null
+  if (!response.isSuccessful) return null
+  val current = response.body()?.current ?: return null
+  val percent = current.percent ?: return null
+  // guard: a place that differs from the one on the server isn't its source
+  if (abs(percent - progress.currentTime / progress.duration * 100) > SOURCE_MATCH_PERCENT) {
+    return null
+  }
+  val source = response.body()?.sources?.find { it.id == current.source } ?: return null
+  if (source.app.isNullOrBlank() && source.device.isNullOrBlank()) return null
+  return PlaceSource(
+    app = source.app?.takeIf(String::isNotBlank),
+    device = source.device?.takeIf(String::isNotBlank),
+    at = source.at?.let(Instant::fromEpochSeconds),
+  )
+}
+
 internal data class Connection(
   val signedOut: Boolean,
   val online: Boolean,
@@ -226,3 +264,7 @@ internal fun placeSync(
 private const val PLAYING_SLACK_MS = 45_000L
 
 private const val SESSION_MATCH_SECONDS = 2.0
+
+private const val SOURCE_MATCH_PERCENT = 1.0
+
+private val READING_SOURCES_TIMEOUT = 5.seconds

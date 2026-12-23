@@ -22,6 +22,8 @@
     <string name="sync_details_place_synced" translatable="false">%1$s, synced %2$s</string>
     <!-- %s is like "Voice on this phone" or "Abs Android on Amazon KFTRWI". -->
     <string name="sync_details_from" translatable="false">From %s</string>
+    <!-- %1$s is like "KOReader on Kindle", %2$s a time like "yesterday at 10:32 PM", when the place moved there. -->
+    <string name="sync_details_from_at" translatable="false">From %1$s, %2$s</string>
     <!-- The server has no session for the app that moved the place, so it can't say which. -->
     <string name="sync_details_from_other_app" translatable="false">From another app</string>
     <string name="sync_details_this_device" translatable="false">Voice on this phone</string>

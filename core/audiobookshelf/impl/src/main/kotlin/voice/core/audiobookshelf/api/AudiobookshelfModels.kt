@@ -206,3 +206,24 @@ internal data class AbsDeviceInfo(
   val clientName: String? = null,
   val deviceName: String? = null,
 )
+
+/** format: Times are in seconds and may be null, percent is on the scale of the audio. */
+@Serializable
+internal data class ReadingSourcesResponse(
+  val current: ReadingSourcesCurrent,
+  val sources: List<ReadingSource> = emptyList(),
+)
+
+@Serializable
+internal data class ReadingSourcesCurrent(
+  val percent: Double? = null,
+  val source: String? = null,
+)
+
+@Serializable
+internal data class ReadingSource(
+  val id: String,
+  val app: String? = null,
+  val device: String? = null,
+  val at: Long? = null,
+)
