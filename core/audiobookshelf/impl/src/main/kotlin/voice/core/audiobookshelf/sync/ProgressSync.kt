@@ -6,6 +6,7 @@ import dev.zacsweers.metro.SingleIn
 import java.io.IOException
 import kotlin.math.abs
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import voice.core.audiobookshelf.account.Account
 import voice.core.audiobookshelf.account.SyncedProgress
@@ -78,7 +80,9 @@ internal class ProgressSync(
         val book = bookRepository.get(stale.id) ?: return@forEach
         val synced = syncedProgress[book.id.value]
         // guard: a place this phone sent after the snapshot is newer than what the snapshot says
-        if (fetchedAt != null && (synced?.confirmedAt ?: 0) > fetchedAt) return@forEach
+        // guard: a time later than now comes from a clock that went back since, and says nothing
+        val sentAfter = synced?.confirmedAt?.takeIf { it <= now() }
+        if (fetchedAt != null && sentAfter != null && sentAfter > fetchedAt) return@forEach
         sync(account, book, synced, progressByItem[itemId], changes)
       }
     // perf: one write each, as each write of a book updates the whole library
@@ -299,10 +303,13 @@ internal class ProgressSync(
     val synced = syncedProgressStore.data.first()[bookId.value] ?: return@withLock true
     // guard: a newer move came in since the popup showed, it shows again with that one
     if (synced.movedFromMs != previousMs) return@withLock true
+    if (undo && account != null) {
+      val book = bookRepository.get(bookId) ?: return@withLock true
+      if (serverMovedOn(account, book, synced)) return@withLock false
+    }
+    // order: read after the request, as the listener may have pressed play while it ran
     val book = bookRepository.get(bookId) ?: return@withLock true
-    val goBack = undo && !isPlaying(bookId) && !book.movedAwayFrom(synced)
-    if (goBack) {
-      if (account != null && serverMovedOn(account, book, synced)) return@withLock false
+    if (undo && !isPlaying(bookId) && !book.movedAwayFrom(synced)) {
       val position = book.positionAt(previousMs)
       if (playerController.livePlaybackState(bookId) != null) {
         playerController.setPosition(time = position.positionInChapter, id = position.chapterId)
@@ -323,7 +330,13 @@ internal class ProgressSync(
     val itemId = book.id.itemId ?: return false
     val server =
       try {
-        http.authenticatedApi(account.serverUrl).progress(itemId).takeIf { it.isSuccessful }?.body()
+        withTimeoutOrNull(MOVED_ON_TIMEOUT) {
+          http
+            .authenticatedApi(account.serverUrl)
+            .progress(itemId)
+            .takeIf { it.isSuccessful }
+            ?.body()
+        }
       } catch (_: IOException) {
         null
       } catch (_: SerializationException) {
@@ -398,3 +411,5 @@ internal fun retrofit2.Response<*>.reachedServer(): Boolean {
   val sent = raw().request.method
   return isSuccessful && sent != "GET"
 }
+
+private val MOVED_ON_TIMEOUT = 5.seconds

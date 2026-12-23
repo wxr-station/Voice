@@ -9,8 +9,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -33,18 +36,24 @@ import voice.core.ui.formatTime
 fun PlaceMovedPopup() {
   val graph = remember { rootGraphAs<PlaceSyncGraph>() }
   val moved by remember { graph.serverSyncStatus.placeMoved }.collectAsState(initial = null)
-  val current = moved ?: return
-  val details by
-    produceState<SyncDetails?>(initialValue = null, current.bookId) {
-      value = graph.serverSyncStatus.details(current.bookId)
-    }
-  PlaceMovedDialog(
-    moved = current,
-    source = (details as? SyncDetails.Loaded)?.let { sourceText(it) },
-    onDismiss = { undo ->
-      graph.serverSyncStatus.dismissPlaceMoved(current, undo)
-    },
-  )
+  var dismissed by remember { mutableStateOf<PlaceMoved?>(null) }
+  val current = moved?.takeIf { it != dismissed } ?: return
+  // guard: each move loads its own source, so the popup never shows the one of another move
+  key(current) {
+    val details by
+      produceState<SyncDetails?>(initialValue = null) {
+        value = graph.serverSyncStatus.details(current.bookId)
+      }
+    PlaceMovedDialog(
+      moved = current,
+      source = (details as? SyncDetails.Loaded)?.let { sourceText(it) },
+      onDismiss = { undo ->
+        // ux: the work can take a few seconds on a slow server, the popup goes at once
+        dismissed = current
+        graph.serverSyncStatus.dismissPlaceMoved(current, undo)
+      },
+    )
+  }
 }
 
 @Composable

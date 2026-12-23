@@ -10,6 +10,7 @@ import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,7 +67,15 @@ internal constructor(
   private val okHttpClient: OkHttpClient,
 ) : ServerSyncStatus {
 
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  // guard: dismissing a popup must never take the app down
+  private val scope =
+    CoroutineScope(
+      SupervisorJob() +
+        Dispatchers.IO +
+        CoroutineExceptionHandler { _, throwable ->
+          Logger.w(throwable, "Dismissing the moved place failed")
+        },
+    )
   private val readingSourcesApis = ConcurrentHashMap<String, ReadingSourcesApi>()
 
   private fun readingSourcesApi(serverUrl: String): ReadingSourcesApi =
@@ -200,14 +209,20 @@ internal constructor(
     scope.launch {
       val account = accountStore.data.first()?.takeUnless { it.needsLogin }
       val done = progressSync.dismissMoved(account, moved.bookId, moved.previousPositionMs, undo)
-      if (!done) sync.sync(force = true)
+      // guard: the debounce of local changes can miss a move and its undo in a few seconds
+      if (undo || !done) sync.sync(force = true)
     }
   }
 
   override val lastSyncAt: Flow<Instant?> =
-    combine(syncedProgressStore.data, preferencesStore.data) { synced, preferences ->
-        (synced.values.mapNotNull { it.confirmedAt } + listOfNotNull(preferences.lastSyncAt))
-          .maxOrNull()
+    combine(syncedProgressStore.data, preferencesStore.data, progressSync.unsent) {
+        synced,
+        preferences,
+        unsent ->
+        // product: while a place is not up, only a full sync where all went up counts
+        val confirmed =
+          if (unsent.isEmpty()) synced.values.mapNotNull { it.confirmedAt } else emptyList()
+        (confirmed + listOfNotNull(preferences.lastSyncAt)).maxOrNull()
       }
       .distinctUntilChanged()
       .map { it?.let(Instant::fromEpochMilliseconds) }

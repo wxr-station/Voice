@@ -13,6 +13,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
@@ -468,6 +469,26 @@ class ProgressSyncTest {
   }
 
   @Test
+  fun `a send time from a clock that went back doesn't hold off the server`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(
+        bookId.value to
+          SyncedProgress(20_000, finished = false, serverLastUpdate = 5, confirmedAt = 9_000_000),
+      )
+    }
+
+    progressSync(repo)
+      .syncAll(
+        account,
+        listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)),
+        fetchedAt = 900_000,
+      )
+
+    assertEquals(80_000, repo.get(bookId)!!.position)
+  }
+
+  @Test
   fun `a first sign-in has no move to tell`() = runTest {
     val repo = MemoryBookRepository(book(positionMs = 0))
 
@@ -523,7 +544,8 @@ class ProgressSyncTest {
   }
 
   @Test
-  fun `an undo waits when the server moved on since`() = runTest {
+  // platform: runTest skips time, so the timeout would end the real request at once
+  fun `an undo waits when the server moved on since`() = runBlocking {
     val repo = MemoryBookRepository(book(positionMs = 20_000))
     syncedProgress.updateData {
       mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))

@@ -61,6 +61,20 @@ class ReadingSourceTest {
   }
 
   @Test
+  fun `a rounded percent of a long book still matches`() = runBlocking {
+    server.enqueue(MockResponse(code = 200, body = sources(percent = 31.3, at = "null")))
+
+    assertEquals(
+      PlaceSource("KOReader", "Reader", null),
+      readingSource(
+        api,
+        "item",
+        AbsMediaProgress(libraryItemId = "item", duration = 144_000.0, currentTime = 45_130.0),
+      ),
+    )
+  }
+
+  @Test
   fun `a place that differs clearly has no source`() = runBlocking {
     server.enqueue(MockResponse(code = 200, body = sources(percent = 35.0, at = "null")))
 

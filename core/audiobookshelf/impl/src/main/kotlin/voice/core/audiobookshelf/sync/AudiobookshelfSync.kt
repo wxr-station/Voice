@@ -255,7 +255,9 @@ internal constructor(
     )
   }
 
-  internal fun onSignedOut() {
+  internal suspend fun onSignedOut() {
     reachability.value = ServerReachability.Unknown
+    lastSyncAt = null
+    preferencesStore.updateData { it.copy(lastSyncAt = null) }
   }
 }

@@ -60,7 +60,9 @@ internal suspend fun readingSource(
   val body = response.body()?.takeIf { response.isSuccessful } ?: return null
   val percent = body.current.percent ?: return null
   // guard: a source that names another place than the server has isn't the source of this one
-  if (abs(percent / 100 * progress.duration - progress.currentTime) > SOURCE_MATCH_SECONDS) {
+  // format: the percent is rounded, which in a long book is more than a few seconds
+  val tolerance = maxOf(SOURCE_MATCH_SECONDS, progress.duration * SOURCE_MATCH_SHARE)
+  if (abs(percent / 100 * progress.duration - progress.currentTime) > tolerance) {
     return null
   }
   val source = body.sources.find { it.id == body.current.source } ?: return null
@@ -71,3 +73,4 @@ internal suspend fun readingSource(
 }
 
 private const val SOURCE_MATCH_SECONDS = 30.0
+private const val SOURCE_MATCH_SHARE = 0.0005
