@@ -96,10 +96,6 @@ internal interface AudiobookshelfApi {
   @GET("api/me/progress/{itemId}")
   suspend fun progress(@Path("itemId") itemId: String): Response<AbsMediaProgress>
 
-  /** format: Not part of Audiobookshelf. A small service next to it, which may be missing. */
-  @GET("reading-sources")
-  suspend fun readingSources(@Query("item") itemId: String): Response<ReadingSourcesResponse>
-
   @GET("api/me/item/listening-sessions/{itemId}")
   suspend fun listeningSessions(
     @Path("itemId") itemId: String,

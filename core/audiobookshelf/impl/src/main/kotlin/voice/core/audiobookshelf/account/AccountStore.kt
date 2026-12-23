@@ -52,6 +52,7 @@ internal data class SyncedProgress(
   val confirmedAt: Long? = null,
   val fromOtherDevice: Boolean = false,
   val movedFromMs: Long? = null,
+  val sentHere: Boolean = false,
 )
 
 @SingleIn(AppScope::class)

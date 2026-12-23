@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerializationException
 import voice.core.audiobookshelf.account.Account
 import voice.core.audiobookshelf.account.SyncedProgress
 import voice.core.audiobookshelf.account.SyncedProgressStore
@@ -48,15 +49,20 @@ internal class ProgressSync(
 ) {
 
   private val mutex = Mutex()
+  private var failedSend = false
 
   /** product: The books whose last try to send their place failed. */
   val unsent: StateFlow<Set<BookId>>
     field = MutableStateFlow(emptySet())
 
+  /** product: Returns whether every place that had to go up went up. */
+  @IgnorableReturnValue
   suspend fun syncAll(
     account: Account,
     serverProgress: List<AbsMediaProgress>,
-  ) = mutex.withLock {
+    fetchedAt: Long? = null,
+  ): Boolean = mutex.withLock {
+    failedSend = false
     val progressByItem =
       serverProgress
         .filter { it.episodeId == null && it.libraryItemId != null }
@@ -70,11 +76,15 @@ internal class ProgressSync(
         val itemId = stale.id.itemId ?: return@forEach
         // guard: read right before deciding, as sending the books before can take a while
         val book = bookRepository.get(stale.id) ?: return@forEach
-        sync(account, book, syncedProgress[book.id.value], progressByItem[itemId], changes)
+        val synced = syncedProgress[book.id.value]
+        // guard: a place this phone sent after the snapshot is newer than what the snapshot says
+        if (fetchedAt != null && (synced?.confirmedAt ?: 0) > fetchedAt) return@forEach
+        sync(account, book, synced, progressByItem[itemId], changes)
       }
     // perf: one write each, as each write of a book updates the whole library
     bookRepository.updateBooks(changes.positions.keys) { changes.positions.getValue(it.id)(it) }
     if (changes.synced.isNotEmpty()) syncedProgressStore.updateData { it + changes.synced }
+    !failedSend
   }
 
   suspend fun push(
@@ -145,14 +155,14 @@ internal class ProgressSync(
     }
 
     when {
-      serverChanged && !localChanged -> applyServer(book, server, changes)
+      serverChanged && !localChanged -> applyServer(book, synced, server, changes)
       serverChanged && localChanged -> {
         if (
           isPlaying(book.id) || book.content.lastPlayedAt.toEpochMilliseconds() > server.lastUpdate
         ) {
           send(account, book, server.lastUpdate)?.let { changes.synced[book.id.value] = it }
         } else {
-          applyServer(book, server, changes)
+          applyServer(book, synced, server, changes)
         }
       }
       localChanged -> {
@@ -165,6 +175,7 @@ internal class ProgressSync(
 
   private suspend fun applyServer(
     book: Book,
+    synced: SyncedProgress?,
     server: AbsMediaProgress,
     changes: Changes,
   ) {
@@ -203,11 +214,16 @@ internal class ProgressSync(
       }
     }
     val moved = book.movedAwayFrom(serverProgress)
+    // product: only a place this phone had agreed on can be gone back to, and after a second move
+    // the place of this phone stays the one from before the first
+    val previous = synced?.let {
+      it.movedFromMs?.takeIf { _ -> !book.movedAwayFrom(it) } ?: book.position
+    }
     changes.synced[book.id.value] =
       serverProgress.copy(
         confirmedAt = now(),
         fromOtherDevice = moved,
-        movedFromMs = book.position.takeIf { moved },
+        movedFromMs = previous.takeIf { moved },
       )
     unsent.update { it - book.id }
   }
@@ -252,6 +268,7 @@ internal class ProgressSync(
         null
       }
     unsent.update { if (sent == null) it + book.id else it - book.id }
+    if (sent == null) failedSend = true
     return sent
   }
 
@@ -268,22 +285,52 @@ internal class ProgressSync(
     syncedProgressStore.updateData { it + (bookId.value to progress) }
   }
 
+  /**
+   * product: Returns false when the server has a newer place than the move, which then comes with
+   * the next sync. Nothing changes here then.
+   */
+  @IgnorableReturnValue
   suspend fun dismissMoved(
+    account: Account?,
     bookId: BookId,
+    previousMs: Long,
     undo: Boolean,
-  ) = mutex.withLock {
-    val synced = syncedProgressStore.data.first()[bookId.value] ?: return@withLock
-    val previous = synced.movedFromMs ?: return@withLock
+  ): Boolean = mutex.withLock {
+    val synced = syncedProgressStore.data.first()[bookId.value] ?: return@withLock true
+    // guard: a newer move came in since the popup showed, it shows again with that one
+    if (synced.movedFromMs != previousMs) return@withLock true
+    val book = bookRepository.get(bookId) ?: return@withLock true
+    val goBack = undo && !isPlaying(bookId) && !book.movedAwayFrom(synced)
+    if (goBack) {
+      if (account != null && serverMovedOn(account, book, synced)) return@withLock false
+      val position = book.positionAt(previousMs)
+      if (playerController.livePlaybackState(bookId) != null) {
+        playerController.setPosition(time = position.positionInChapter, id = position.chapterId)
+      }
+      bookRepository.updateBook(bookId) {
+        it.copy(currentChapter = position.chapterId, positionInChapter = position.positionInChapter)
+      }
+    }
     remember(bookId, synced.copy(movedFromMs = null))
-    if (!undo) return@withLock
-    val book = bookRepository.get(bookId) ?: return@withLock
-    val position = book.positionAt(previous)
-    if (playerController.livePlaybackState(bookId) != null) {
-      playerController.setPosition(time = position.positionInChapter, id = position.chapterId)
-    }
-    bookRepository.updateBook(bookId) {
-      it.copy(currentChapter = position.chapterId, positionInChapter = position.positionInChapter)
-    }
+    true
+  }
+
+  private suspend fun serverMovedOn(
+    account: Account,
+    book: Book,
+    synced: SyncedProgress,
+  ): Boolean {
+    val itemId = book.id.itemId ?: return false
+    val server =
+      try {
+        http.authenticatedApi(account.serverUrl).progress(itemId).takeIf { it.isSuccessful }?.body()
+      } catch (_: IOException) {
+        null
+      } catch (_: SerializationException) {
+        null
+      } ?: return false
+    return server.lastUpdate > synced.serverLastUpdate &&
+      book.progressOnServer(server).differsFrom(synced)
   }
 
   suspend fun forget(bookIds: Set<BookId>) {
@@ -301,6 +348,7 @@ private fun Book.syncedProgress(
     finished = isFinished,
     serverLastUpdate = serverLastUpdate,
     confirmedAt = confirmedAt,
+    sentHere = true,
   )
 
 private fun Book.progressOnServer(server: AbsMediaProgress): SyncedProgress {

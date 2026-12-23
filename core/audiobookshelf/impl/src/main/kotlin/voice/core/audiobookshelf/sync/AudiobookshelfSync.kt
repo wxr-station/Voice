@@ -154,12 +154,15 @@ internal constructor(
       syncLibrary(account)
       // order: the library sync can take a while, the progress fetched after it is as fresh as it
       // gets
+      val fetchedAt = clock.now().toEpochMilliseconds()
       val user = api.me()
       val books = bookRepository.all()
-      progressSync.syncAll(account, user.mediaProgress)
+      val allSent = progressSync.syncAll(account, user.mediaProgress, fetchedAt)
       bookmarkSync.sync(account, user.bookmarks, books)
       lastSyncAt = SystemClock.elapsedRealtime()
-      preferencesStore.updateData { it.copy(lastSyncAt = clock.now().toEpochMilliseconds()) }
+      if (allSent) {
+        preferencesStore.updateData { it.copy(lastSyncAt = clock.now().toEpochMilliseconds()) }
+      }
     } catch (e: IOException) {
       Logger.d("Could not reach the server: ${e::class.simpleName}")
       reachability.value = ServerReachability.Unreachable

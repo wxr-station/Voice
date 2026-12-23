@@ -17,8 +17,11 @@ interface ServerSyncStatus {
   /** product: A place another device moved, until the listener dismisses it or plays. */
   val placeMoved: Flow<PlaceMoved?>
 
-  suspend fun dismissPlaceMoved(
-    bookId: BookId,
+  /**
+   * product: Runs on after the popup is gone. With [undo], goes back to the place of this phone.
+   */
+  fun dismissPlaceMoved(
+    moved: PlaceMoved,
     undo: Boolean,
   )
 }
@@ -52,6 +55,7 @@ data class ServerPlace(
   val positionMs: Long,
   val updatedAt: Instant?,
   val fromLastSession: Boolean,
+  val fromThisPhone: Boolean = false,
   val source: PlaceSource? = null,
 )
 

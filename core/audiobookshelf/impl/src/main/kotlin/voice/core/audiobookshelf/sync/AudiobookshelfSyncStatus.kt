@@ -3,11 +3,16 @@ package voice.core.audiobookshelf.sync
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -16,24 +21,23 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
+import okhttp3.OkHttpClient
 import retrofit2.HttpException
 import voice.core.audiobookshelf.LastSession
 import voice.core.audiobookshelf.PlaceMoved
-import voice.core.audiobookshelf.PlaceSource
 import voice.core.audiobookshelf.PlaceSync
 import voice.core.audiobookshelf.ServerAccount
 import voice.core.audiobookshelf.ServerPlace
 import voice.core.audiobookshelf.ServerReachability
 import voice.core.audiobookshelf.ServerSyncStatus
 import voice.core.audiobookshelf.SyncDetails
+import voice.core.audiobookshelf.access.AccessAuth
 import voice.core.audiobookshelf.account.AccountStore
 import voice.core.audiobookshelf.account.PreferencesStore
 import voice.core.audiobookshelf.account.SyncedProgress
 import voice.core.audiobookshelf.account.SyncedProgressStore
-import voice.core.audiobookshelf.api.AbsMediaProgress
-import voice.core.audiobookshelf.api.AudiobookshelfApi
 import voice.core.audiobookshelf.http.AudiobookshelfHttp
 import voice.core.audiobookshelf.itemId
 import voice.core.data.Book
@@ -43,6 +47,7 @@ import voice.core.data.repo.BookRepository
 import voice.core.logging.api.Logger
 import voice.core.playback.playstate.PlayStateManager
 
+@SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
 @Inject
 class AudiobookshelfSyncStatus
@@ -57,7 +62,17 @@ internal constructor(
   private val clock: Clock,
   private val accountStore: AccountStore,
   private val http: AudiobookshelfHttp,
+  private val accessAuth: AccessAuth,
+  private val okHttpClient: OkHttpClient,
 ) : ServerSyncStatus {
+
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val readingSourcesApis = ConcurrentHashMap<String, ReadingSourcesApi>()
+
+  private fun readingSourcesApi(serverUrl: String): ReadingSourcesApi =
+    readingSourcesApis.getOrPut(serverUrl) {
+      readingSourcesApi(serverUrl, accessAuth.withTokenOnly(okHttpClient))
+    }
 
   override fun place(bookId: BookId): Flow<PlaceSync?> {
     if (!bookId.isRemote) return flowOf(null)
@@ -100,17 +115,28 @@ internal constructor(
       val progress = api.progress(itemId).takeIf { it.isSuccessful }?.body()
       val session = api.listeningSessions(itemId, itemsPerPage = 1).sessions.firstOrNull()
       val deviceId = preferencesStore.data.first().deviceId
+      val synced = syncedProgressStore.data.first()[bookId.value]
       SyncDetails.Loaded(
         server =
           progress?.let {
+            // product: Voice sends seeks without a session, so what it sent itself counts first
+            val fromThisPhone =
+              synced?.sentHere == true &&
+                abs(synced.positionMs / 1000.0 - it.currentTime) <= SESSION_MATCH_SECONDS
+            val fromLastSession =
+              !fromThisPhone &&
+                session != null &&
+                abs(session.currentTime - it.currentTime) <= SESSION_MATCH_SECONDS &&
+                abs(session.updatedAt - it.lastUpdate) <= SESSION_MATCH_MS
             ServerPlace(
               positionMs = (it.currentTime * 1000).toLong(),
               updatedAt =
                 it.lastUpdate.takeIf { time -> time > 0 }?.let(Instant::fromEpochMilliseconds),
-              fromLastSession =
-                session != null &&
-                  abs(session.currentTime - it.currentTime) <= SESSION_MATCH_SECONDS,
-              source = readingSource(api, itemId, it),
+              fromLastSession = fromLastSession,
+              fromThisPhone = fromThisPhone,
+              source =
+                if (fromThisPhone || fromLastSession) null
+                else readingSource(readingSourcesApi(account.serverUrl), itemId, it),
             )
           },
         lastSession =
@@ -166,11 +192,16 @@ internal constructor(
       }
       .distinctUntilChanged()
 
-  override suspend fun dismissPlaceMoved(
-    bookId: BookId,
+  override fun dismissPlaceMoved(
+    moved: PlaceMoved,
     undo: Boolean,
   ) {
-    progressSync.dismissMoved(bookId, undo)
+    // guard: the popup leaves as soon as the move is dismissed, so its scope can't do the work
+    scope.launch {
+      val account = accountStore.data.first()?.takeUnless { it.needsLogin }
+      val done = progressSync.dismissMoved(account, moved.bookId, moved.previousPositionMs, undo)
+      if (!done) sync.sync(force = true)
+    }
   }
 
   override val lastSyncAt: Flow<Instant?> =
@@ -180,39 +211,6 @@ internal constructor(
       }
       .distinctUntilChanged()
       .map { it?.let(Instant::fromEpochMilliseconds) }
-}
-
-// guard: the service may be missing or down, then the details stay as Audiobookshelf has them
-internal suspend fun readingSource(
-  api: AudiobookshelfApi,
-  itemId: String,
-  progress: AbsMediaProgress,
-): PlaceSource? {
-  if (progress.duration <= 0) return null
-  val response =
-    try {
-      withTimeoutOrNull(READING_SOURCES_TIMEOUT) { api.readingSources(itemId) }
-    } catch (e: IOException) {
-      Logger.d("Could not load the reading sources: ${e::class.simpleName}")
-      null
-    } catch (e: SerializationException) {
-      Logger.d("The reading sources came in an unexpected form")
-      null
-    } ?: return null
-  if (!response.isSuccessful) return null
-  val current = response.body()?.current ?: return null
-  val percent = current.percent ?: return null
-  // guard: a place that differs from the one on the server isn't its source
-  if (abs(percent - progress.currentTime / progress.duration * 100) > SOURCE_MATCH_PERCENT) {
-    return null
-  }
-  val source = response.body()?.sources?.find { it.id == current.source } ?: return null
-  if (source.app.isNullOrBlank() && source.device.isNullOrBlank()) return null
-  return PlaceSource(
-    app = source.app?.takeIf(String::isNotBlank),
-    device = source.device?.takeIf(String::isNotBlank),
-    at = source.at?.let(Instant::fromEpochSeconds),
-  )
 }
 
 internal data class Connection(
@@ -265,6 +263,4 @@ private const val PLAYING_SLACK_MS = 45_000L
 
 private const val SESSION_MATCH_SECONDS = 2.0
 
-private const val SOURCE_MATCH_PERCENT = 1.0
-
-private val READING_SOURCES_TIMEOUT = 5.seconds
+private const val SESSION_MATCH_MS = 120_000L

@@ -11,7 +11,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -19,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
-import kotlinx.coroutines.launch
 import voice.core.audiobookshelf.PlaceMoved
 import voice.core.audiobookshelf.SyncDetails
 import voice.core.common.rootGraphAs
@@ -36,7 +34,6 @@ fun PlaceMovedPopup() {
   val graph = remember { rootGraphAs<PlaceSyncGraph>() }
   val moved by remember { graph.serverSyncStatus.placeMoved }.collectAsState(initial = null)
   val current = moved ?: return
-  val scope = rememberCoroutineScope()
   val details by
     produceState<SyncDetails?>(initialValue = null, current.bookId) {
       value = graph.serverSyncStatus.details(current.bookId)
@@ -45,7 +42,7 @@ fun PlaceMovedPopup() {
     moved = current,
     source = (details as? SyncDetails.Loaded)?.let { sourceText(it) },
     onDismiss = { undo ->
-      scope.launch { graph.serverSyncStatus.dismissPlaceMoved(current.bookId, undo) }
+      graph.serverSyncStatus.dismissPlaceMoved(current, undo)
     },
   )
 }

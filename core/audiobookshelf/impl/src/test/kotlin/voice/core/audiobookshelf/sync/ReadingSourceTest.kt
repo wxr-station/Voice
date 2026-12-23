@@ -10,19 +10,14 @@ import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Before
-import voice.core.audiobookshelf.MemoryDataStore
 import voice.core.audiobookshelf.PlaceSource
-import voice.core.audiobookshelf.account.Account
-import voice.core.audiobookshelf.account.AccountStore
 import voice.core.audiobookshelf.api.AbsMediaProgress
-import voice.core.audiobookshelf.api.AudiobookshelfApi
-import voice.core.audiobookshelf.http.AudiobookshelfHttp
 
 // platform: runTest skips time, so the timeout would end each real request at once
 class ReadingSourceTest {
 
   private val server = MockWebServer()
-  private lateinit var api: AudiobookshelfApi
+  private lateinit var api: ReadingSourcesApi
   private val progress =
     AbsMediaProgress(libraryItemId = "item", duration = 1000.0, currentTime = 314.0)
 
@@ -30,19 +25,7 @@ class ReadingSourceTest {
   fun setUp() {
     server.start()
     val url = server.url("/").toString()
-    val account =
-      Account(
-        serverUrl = url,
-        userId = "user",
-        username = "listener",
-        accessToken = "access",
-        refreshToken = "refresh",
-        libraryIds = listOf("library"),
-        serverVersion = "2.37.1",
-      )
-    api =
-      AudiobookshelfHttp(AccountStore(MemoryDataStore<Account?>(account)), OkHttpClient())
-        .authenticatedApi(url)
+    api = readingSourcesApi(url, OkHttpClient())
   }
 
   @After
@@ -69,8 +52,17 @@ class ReadingSourceTest {
   }
 
   @Test
+  fun `a redirect to a sign-in page has no source`() = runBlocking {
+    server.enqueue(
+      MockResponse(code = 302, headers = okhttp3.Headers.headersOf("Location", "/login")),
+    )
+
+    assertNull(readingSource(api, "item", progress))
+  }
+
+  @Test
   fun `a place that differs clearly has no source`() = runBlocking {
-    server.enqueue(MockResponse(code = 200, body = sources(percent = 40.0, at = "null")))
+    server.enqueue(MockResponse(code = 200, body = sources(percent = 35.0, at = "null")))
 
     assertNull(readingSource(api, "item", progress))
   }
