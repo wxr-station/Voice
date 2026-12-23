@@ -83,6 +83,9 @@ internal constructor(
   public val reachability: StateFlow<ServerReachability>
     field = MutableStateFlow(ServerReachability.Unknown)
 
+  internal val online: StateFlow<Boolean>
+    field = MutableStateFlow(false)
+
   internal fun start() {
     if (started) return
     started = true
@@ -232,10 +235,12 @@ internal constructor(
           } else if (!validated && network == validatedNetwork) {
             validatedNetwork = null
           }
+          online.value = validatedNetwork != null
         }
 
         override fun onLost(network: Network) {
           if (network == validatedNetwork) validatedNetwork = null
+          online.value = validatedNetwork != null
           reachability.value = ServerReachability.Unreachable
         }
       },

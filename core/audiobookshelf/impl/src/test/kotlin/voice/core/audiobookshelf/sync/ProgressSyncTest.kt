@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -51,6 +52,12 @@ class ProgressSyncTest {
   private val chapters = item.chapters()!!
   private val bookId = BookId("abs://item/item")
   private val syncedProgress = MemoryDataStore<Map<String, SyncedProgress>>(emptyMap())
+  private val clock =
+    object : Clock {
+      var now = Instant.fromEpochMilliseconds(1_000_000)
+
+      override fun now() = now
+    }
 
   @Before
   fun setUp() {
@@ -323,6 +330,66 @@ class ProgressSyncTest {
     assertEquals(0, repo.get(bookId)!!.position)
   }
 
+  @Test
+  fun `a sent place remembers when the server took it`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    val sync = progressSync(repo)
+    server.enqueue(MockResponse(code = 500))
+    server.enqueue(MockResponse(code = 200))
+
+    assertEquals(false, sync.push(account, bookId))
+    assertEquals(setOf(bookId), sync.unsent.value)
+
+    clock.now = Instant.fromEpochMilliseconds(2_000_000)
+    assertEquals(true, sync.push(account, bookId))
+    assertEquals(emptySet(), sync.unsent.value)
+    val synced = syncedProgress.data.first().getValue(bookId.value)
+    assertEquals(2_000_000, synced.confirmedAt)
+    assertEquals(false, synced.fromOtherDevice)
+  }
+
+  @Test
+  fun `a place the server agrees with counts as confirmed`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(30_000, finished = false, serverLastUpdate = 10))
+    }
+
+    progressSync(repo).syncAll(account, listOf(serverProgress(currentTime = 30.0, lastUpdate = 10)))
+
+    assertEquals(0, server.requestCount)
+    assertEquals(1_000_000, syncedProgress.data.first().getValue(bookId.value).confirmedAt)
+  }
+
+  @Test
+  fun `a place from another device is marked as such`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 0))
+
+    progressSync(repo).syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
+
+    val synced = syncedProgress.data.first().getValue(bookId.value)
+    assertEquals(true, synced.fromOtherDevice)
+    assertEquals(1_000_000, synced.confirmedAt)
+  }
+
+  @Test
+  fun `a failed sync keeps the time of the last confirmed place`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 60_000))
+    syncedProgress.updateData {
+      mapOf(
+        bookId.value to
+          SyncedProgress(30_000, finished = false, serverLastUpdate = 10, confirmedAt = 500),
+      )
+    }
+    server.enqueue(MockResponse(code = 502))
+    val sync = progressSync(repo)
+
+    sync.syncAll(account, listOf(serverProgress(currentTime = 30.0, lastUpdate = 10)))
+
+    assertEquals(500, syncedProgress.data.first().getValue(bookId.value).confirmedAt)
+    assertEquals(setOf(bookId), sync.unsent.value)
+  }
+
   private fun player(
     positionMs: Long,
     isPlaying: Boolean,
@@ -354,6 +421,7 @@ class ProgressSyncTest {
       syncedProgressStore = SyncedProgressStore(syncedProgress),
       playStateManager = PlayStateManager(),
       playerController = playerController,
+      clock = clock,
     )
   }
 

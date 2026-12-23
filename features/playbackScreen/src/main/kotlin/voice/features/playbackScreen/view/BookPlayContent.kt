@@ -104,12 +104,15 @@ internal fun BookPlayContent(
   val showBookProgress = viewState.chapterCount > 1
   val percentFormat = remember { NumberFormat.getPercentInstance() }
   val title: @Composable () -> Unit = {
-    TitleBlock(
-      title = viewState.title,
-      author = viewState.author,
-      onAuthorClick = onAuthorClick,
-      modifier = Modifier.fillMaxWidth().entrance(entrance, 0),
-    )
+    Column(Modifier.fillMaxWidth().entrance(entrance, 0)) {
+      TitleBlock(
+        title = viewState.title,
+        author = viewState.author,
+        onAuthorClick = onAuthorClick,
+        modifier = Modifier.fillMaxWidth(),
+      )
+      viewState.placeSync?.let { PlaceSyncLine(it) }
+    }
   }
   val control: @Composable (Control) -> Unit = { control ->
     when (control) {

@@ -5,8 +5,12 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.io.IOException
 import kotlin.math.abs
+import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import voice.core.audiobookshelf.account.Account
@@ -40,9 +44,14 @@ internal class ProgressSync(
   private val syncedProgressStore: SyncedProgressStore,
   private val playStateManager: PlayStateManager,
   private val playerController: PlayerController,
+  private val clock: Clock,
 ) {
 
   private val mutex = Mutex()
+
+  /** product: The books whose last try to send their place failed. */
+  val unsent: StateFlow<Set<BookId>>
+    field = MutableStateFlow(emptySet())
 
   suspend fun syncAll(
     account: Account,
@@ -74,7 +83,10 @@ internal class ProgressSync(
   ): Boolean = mutex.withLock {
     val book = bookRepository.get(bookId) ?: return@withLock true
     val synced = syncedProgressStore.data.first()[bookId.value]
-    if (!book.movedAwayFrom(synced) || book.id.itemId == null) return@withLock true
+    if (!book.movedAwayFrom(synced) || book.id.itemId == null) {
+      unsent.update { it - bookId }
+      return@withLock true
+    }
     val sent = send(account, book, serverLastUpdate = synced?.serverLastUpdate ?: 0)
     if (sent != null) remember(bookId, sent)
     sent != null
@@ -82,7 +94,11 @@ internal class ProgressSync(
 
   suspend fun markSent(book: Book) = mutex.withLock {
     val previous = syncedProgressStore.data.first()[book.id.value]
-    remember(book.id, book.syncedProgress(serverLastUpdate = previous?.serverLastUpdate ?: 0))
+    remember(
+      book.id,
+      book.syncedProgress(serverLastUpdate = previous?.serverLastUpdate ?: 0, now()),
+    )
+    unsent.update { it - book.id }
   }
 
   private suspend fun sync(
@@ -101,13 +117,16 @@ internal class ProgressSync(
         serverProgress != null &&
         server.lastUpdate > (synced?.serverLastUpdate ?: -1) &&
         (synced == null || serverProgress.differsFrom(synced))
-    if (
-      server != null &&
-        synced != null &&
-        !serverChanged &&
-        server.lastUpdate > synced.serverLastUpdate
-    ) {
-      changes.synced[book.id.value] = synced.copy(serverLastUpdate = server.lastUpdate)
+    if (server != null && synced != null && !serverChanged) {
+      val agrees = !localChanged && serverProgress?.differsFrom(synced) == false
+      if (agrees || server.lastUpdate > synced.serverLastUpdate) {
+        changes.synced[book.id.value] =
+          synced.copy(
+            serverLastUpdate = maxOf(server.lastUpdate, synced.serverLastUpdate),
+            confirmedAt = if (agrees) now() else synced.confirmedAt,
+          )
+      }
+      if (agrees) unsent.update { it - book.id }
     }
 
     when {
@@ -168,7 +187,9 @@ internal class ProgressSync(
         }
       }
     }
-    changes.synced[book.id.value] = serverProgress
+    changes.synced[book.id.value] =
+      serverProgress.copy(confirmedAt = now(), fromOtherDevice = book.movedAwayFrom(serverProgress))
+    unsent.update { it - book.id }
   }
 
   private suspend fun send(
@@ -198,18 +219,23 @@ internal class ProgressSync(
             else -> null
           },
       )
-    return try {
-      val response = http.authenticatedApi(account.serverUrl).updateProgress(itemId, update)
-      if (response.isSuccessful) {
-        book.syncedProgress(serverLastUpdate)
-      } else {
-        Logger.w("Could not send the progress: HTTP ${response.code()}")
+    val sent =
+      try {
+        val response = http.authenticatedApi(account.serverUrl).updateProgress(itemId, update)
+        if (response.isSuccessful) {
+          book.syncedProgress(serverLastUpdate, now())
+        } else {
+          Logger.w("Could not send the progress: HTTP ${response.code()}")
+          null
+        }
+      } catch (_: IOException) {
         null
       }
-    } catch (_: IOException) {
-      null
-    }
+    unsent.update { if (sent == null) it + book.id else it - book.id }
+    return sent
   }
+
+  private fun now(): Long = clock.now().toEpochMilliseconds()
 
   private fun isPlaying(bookId: BookId): Boolean {
     return playStateManager.playState == PlayStateManager.PlayState.Playing(bookId)
@@ -228,11 +254,15 @@ internal class ProgressSync(
   }
 }
 
-private fun Book.syncedProgress(serverLastUpdate: Long) =
+private fun Book.syncedProgress(
+  serverLastUpdate: Long,
+  confirmedAt: Long,
+) =
   SyncedProgress(
     positionMs = position,
     finished = isFinished,
     serverLastUpdate = serverLastUpdate,
+    confirmedAt = confirmedAt,
   )
 
 private fun Book.progressOnServer(server: AbsMediaProgress): SyncedProgress {
@@ -252,7 +282,7 @@ private fun Book.progressOnServer(server: AbsMediaProgress): SyncedProgress {
 }
 
 /** format: Small differences come from rounding the position to the seconds the server stores. */
-private fun Book.movedAwayFrom(progress: SyncedProgress?): Boolean {
+internal fun Book.movedAwayFrom(progress: SyncedProgress?): Boolean {
   if (progress == null) return position > 0
   return isFinished != progress.finished ||
     abs(position - progress.positionMs) > POSITION_TOLERANCE_MS

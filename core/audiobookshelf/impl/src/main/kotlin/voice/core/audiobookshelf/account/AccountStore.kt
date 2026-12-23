@@ -48,6 +48,8 @@ internal data class SyncedProgress(
   val positionMs: Long,
   val finished: Boolean,
   val serverLastUpdate: Long,
+  val confirmedAt: Long? = null,
+  val fromOtherDevice: Boolean = false,
 )
 
 @SingleIn(AppScope::class)
