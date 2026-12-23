@@ -132,7 +132,7 @@ internal class ListeningSessionReporter(
             session = Session(it, bookId)
           }
       val response = api.syncSession(sessionId, request)
-      if (response.isSuccessful) {
+      if (response.reachedServer()) {
         progressSync.markSent(book)
         return@withLock
       }

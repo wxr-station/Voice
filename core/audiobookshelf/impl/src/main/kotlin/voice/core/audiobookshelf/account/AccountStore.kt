@@ -37,6 +37,7 @@ internal data class Preferences(
   val downloadOverMobileData: Boolean = false,
   val deviceId: String? = null,
   val askedForNotifications: Boolean = false,
+  val lastSyncAt: Long? = null,
 )
 
 /**

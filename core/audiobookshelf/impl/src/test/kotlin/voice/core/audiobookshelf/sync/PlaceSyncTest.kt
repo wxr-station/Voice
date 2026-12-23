@@ -17,20 +17,24 @@ class PlaceSyncTest {
 
   private val confirmed =
     SyncedProgress(30_000, finished = false, serverLastUpdate = 10, confirmedAt = 5_000)
+  private val synced = PlaceSync.Synced(Instant.fromEpochMilliseconds(5_000), false)
+  private val connected = Connection(signedOut = false, online = true, reachable = true)
+  private val offline = connected.copy(online = false)
+  private val serverAway = connected.copy(reachable = false)
+  private val signedOut = connected.copy(signedOut = true)
+  private val soon = Instant.fromEpochMilliseconds(10_000)
+  private val later = Instant.fromEpochMilliseconds(600_000)
 
   @Test
   fun `a confirmed place is synced`() {
-    assertEquals(
-      PlaceSync.Synced(Instant.fromEpochMilliseconds(5_000), fromOtherDevice = false),
-      placeSync(null, local(positionMs = 30_000)),
-    )
+    assertEquals(synced, place(connected, local(positionMs = 30_000)))
   }
 
   @Test
   fun `a place from another device says so`() {
     assertEquals(
-      PlaceSync.Synced(Instant.fromEpochMilliseconds(5_000), fromOtherDevice = true),
-      placeSync(null, local(positionMs = 30_000, synced = confirmed.copy(fromOtherDevice = true))),
+      synced.copy(fromOtherDevice = true),
+      place(connected, local(positionMs = 30_000, synced = confirmed.copy(fromOtherDevice = true))),
     )
   }
 
@@ -38,56 +42,62 @@ class PlaceSyncTest {
   fun `a failed send is never synced`() {
     assertEquals(
       PlaceSync.NotSynced(Reason.ServerUnreachable),
-      placeSync(null, local(positionMs = 30_000, unsent = true)),
+      place(connected, local(positionMs = 30_000, unsent = true)),
     )
     assertEquals(
       PlaceSync.NotSynced(Reason.Offline),
-      placeSync(Reason.Offline, local(positionMs = 30_000, playing = true, unsent = true)),
+      place(offline, local(positionMs = 30_000, playing = true, unsent = true)),
     )
   }
 
   @Test
   fun `a place that moved after a restart waits to go up`() {
+    assertEquals(PlaceSync.NotSynced(Reason.Pending), place(connected, local(positionMs = 90_000)))
+    assertEquals(PlaceSync.NotSynced(Reason.Offline), place(offline, local(positionMs = 90_000)))
+    assertEquals(
+      PlaceSync.NotSynced(Reason.ServerUnreachable),
+      place(serverAway, local(positionMs = 90_000)),
+    )
+  }
+
+  @Test
+  fun `pressing play on a place that never went up doesn't make it synced`() {
     assertEquals(
       PlaceSync.NotSynced(Reason.Pending),
-      placeSync(null, local(positionMs = 90_000)),
-    )
-    assertEquals(
-      PlaceSync.NotSynced(Reason.Offline),
-      placeSync(Reason.Offline, local(positionMs = 90_000)),
+      place(connected, local(positionMs = 3_600_000, playing = true), later),
     )
   }
 
   @Test
   fun `while playing the last report counts`() {
+    assertEquals(synced, place(connected, local(positionMs = 60_000, playing = true), later))
+  }
+
+  @Test
+  fun `while playing without the server an old report isn't enough`() {
     assertEquals(
-      PlaceSync.Synced(Instant.fromEpochMilliseconds(5_000), fromOtherDevice = false),
-      placeSync(null, local(positionMs = 90_000, playing = true)),
+      PlaceSync.NotSynced(Reason.Offline),
+      place(offline, local(positionMs = 30_000, playing = true), later),
+    )
+    assertEquals(
+      PlaceSync.NotSynced(Reason.ServerUnreachable),
+      place(serverAway, local(positionMs = 30_000, playing = true), later),
     )
   }
 
   @Test
-  fun `while playing offline nothing goes up`() {
-    assertEquals(
-      PlaceSync.NotSynced(Reason.Offline),
-      placeSync(Reason.Offline, local(positionMs = 30_000, playing = true)),
-    )
-    assertEquals(
-      PlaceSync.NotSynced(Reason.ServerUnreachable),
-      placeSync(Reason.ServerUnreachable, local(positionMs = 30_000, playing = true)),
-    )
+  fun `fresh reports win over a stale connection state`() {
+    assertEquals(synced, place(offline, local(positionMs = 30_000, playing = true), soon))
+    assertEquals(synced, place(serverAway, local(positionMs = 30_000, playing = true), soon))
   }
 
   @Test
   fun `signed out a new place can't go up`() {
     assertEquals(
       PlaceSync.NotSynced(Reason.SignedOut),
-      placeSync(Reason.SignedOut, local(positionMs = 30_000, playing = true)),
+      place(signedOut, local(positionMs = 30_000, playing = true)),
     )
-    assertEquals(
-      PlaceSync.Synced(Instant.fromEpochMilliseconds(5_000), fromOtherDevice = false),
-      placeSync(Reason.SignedOut, local(positionMs = 30_000)),
-    )
+    assertEquals(synced, place(signedOut, local(positionMs = 30_000)))
   }
 
   @Test
@@ -97,10 +107,16 @@ class PlaceSyncTest {
         MapSerializer(String.serializer(), SyncedProgress.serializer()),
         """{"abs://item/item":{"positionMs":30000,"finished":false,"serverLastUpdate":10}}""",
       )
-    val synced = stored.getValue("abs://item/item")
-    assertEquals(SyncedProgress(30_000, finished = false, serverLastUpdate = 10), synced)
-    assertNull(placeSync(null, local(positionMs = 30_000, synced = synced)))
+    val old = stored.getValue("abs://item/item")
+    assertEquals(SyncedProgress(30_000, finished = false, serverLastUpdate = 10), old)
+    assertNull(place(connected, local(positionMs = 30_000, synced = old)))
   }
+
+  private fun place(
+    connection: Connection,
+    local: LocalPlace,
+    now: Instant = soon,
+  ) = placeSync(connection, local, now)
 
   private fun local(
     positionMs: Long,
@@ -112,7 +128,12 @@ class PlaceSyncTest {
   private fun book(positionMs: Long): Book {
     val item =
       item(
-        tracks = listOf(track(1, 0.0, 60.0, "a.mp3"), track(2, 60.0, 60.0, "b.mp3")),
+        tracks =
+          listOf(
+            track(1, 0.0, 1800.0, "a.mp3"),
+            track(2, 1800.0, 1800.0, "b.mp3"),
+            track(3, 3600.0, 60.0, "c.mp3"),
+          ),
         id = "item",
       )
     val chapters = item.chapters()!!

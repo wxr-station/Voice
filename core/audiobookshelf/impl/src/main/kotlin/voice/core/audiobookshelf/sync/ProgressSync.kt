@@ -83,7 +83,10 @@ internal class ProgressSync(
   ): Boolean = mutex.withLock {
     val book = bookRepository.get(bookId) ?: return@withLock true
     val synced = syncedProgressStore.data.first()[bookId.value]
-    if (!book.movedAwayFrom(synced) || book.id.itemId == null) return@withLock true
+    if (!book.movedAwayFrom(synced) || book.id.itemId == null) {
+      if (!isPlaying(bookId)) unsent.update { it - bookId }
+      return@withLock true
+    }
     val sent = send(account, book, serverLastUpdate = synced?.serverLastUpdate ?: 0)
     if (sent != null) remember(bookId, sent)
     sent != null
@@ -119,7 +122,9 @@ internal class ProgressSync(
         server.lastUpdate > (synced?.serverLastUpdate ?: -1) &&
         (synced == null || serverProgress.differsFrom(synced))
     if (server != null && synced != null && !serverChanged) {
-      val agrees = !localChanged && serverProgress?.differsFrom(synced) == false
+      // guard: while playing, the stored position lags behind what the server should have
+      val agrees =
+        !localChanged && !isPlaying(book.id) && serverProgress?.differsFrom(synced) == false
       if (agrees || server.lastUpdate > synced.serverLastUpdate) {
         changes.synced[book.id.value] =
           synced.copy(
@@ -128,6 +133,15 @@ internal class ProgressSync(
           )
       }
       if (agrees) unsent.update { it - book.id }
+    }
+    // product: the server lost the place, for example after a restore, so it isn't confirmed
+    // anymore
+    if (
+      synced?.confirmedAt != null &&
+        !localChanged &&
+        (serverProgress == null || (!serverChanged && serverProgress.differsFrom(synced)))
+    ) {
+      changes.synced[book.id.value] = synced.copy(confirmedAt = null)
     }
 
     when {
@@ -223,7 +237,7 @@ internal class ProgressSync(
     val sent =
       try {
         val response = http.authenticatedApi(account.serverUrl).updateProgress(itemId, update)
-        if (response.isSuccessful) {
+        if (response.reachedServer()) {
           book.syncedProgress(serverLastUpdate, now())
         } else {
           Logger.w("Could not send the progress: HTTP ${response.code()}")
@@ -283,10 +297,13 @@ private fun Book.progressOnServer(server: AbsMediaProgress): SyncedProgress {
 }
 
 /** format: Small differences come from rounding the position to the seconds the server stores. */
-internal fun Book.movedAwayFrom(progress: SyncedProgress?): Boolean {
-  if (progress == null) return position > 0
+internal fun Book.movedAwayFrom(
+  progress: SyncedProgress?,
+  slackMs: Long = 0,
+): Boolean {
+  if (progress == null) return position > slackMs
   return isFinished != progress.finished ||
-    abs(position - progress.positionMs) > POSITION_TOLERANCE_MS
+    abs(position - progress.positionMs) > POSITION_TOLERANCE_MS + slackMs
 }
 
 private fun SyncedProgress.differsFrom(other: SyncedProgress): Boolean {
@@ -300,4 +317,13 @@ private const val BOOK_START_MS = 1_000
 private class Changes {
   val synced = mutableMapOf<String, SyncedProgress>()
   val positions = mutableMapOf<BookId, (BookContent) -> BookContent>()
+}
+
+/**
+ * guard: OkHttp follows a 302 as a GET, so the 200 of a sign-in page in front of the server would
+ * look like the server took the place.
+ */
+internal fun retrofit2.Response<*>.reachedServer(): Boolean {
+  val sent = raw().request.method
+  return isSuccessful && sent != "GET"
 }

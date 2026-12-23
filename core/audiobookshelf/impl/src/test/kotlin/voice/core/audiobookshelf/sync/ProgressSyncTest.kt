@@ -390,6 +390,50 @@ class ProgressSyncTest {
     assertEquals(setOf(bookId), sync.unsent.value)
   }
 
+  @Test
+  fun `a playing book isn't confirmed by its stored place`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(30_000, finished = false, serverLastUpdate = 10))
+    }
+    val playStateManager =
+      PlayStateManager().apply { playState = PlayStateManager.PlayState.Playing(bookId) }
+
+    progressSync(repo, playStateManager = playStateManager)
+      .syncAll(account, listOf(serverProgress(currentTime = 30.0, lastUpdate = 10)))
+
+    assertNull(syncedProgress.data.first().getValue(bookId.value).confirmedAt)
+  }
+
+  @Test
+  fun `a place the server lost isn't confirmed anymore`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    syncedProgress.updateData {
+      mapOf(
+        bookId.value to
+          SyncedProgress(30_000, finished = false, serverLastUpdate = 10, confirmedAt = 500),
+      )
+    }
+
+    progressSync(repo).syncAll(account, emptyList())
+
+    assertNull(syncedProgress.data.first().getValue(bookId.value).confirmedAt)
+  }
+
+  @Test
+  fun `a redirect to a sign-in page doesn't count as sent`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 30_000))
+    server.enqueue(
+      MockResponse(code = 302, headers = okhttp3.Headers.headersOf("Location", "/login")),
+    )
+    server.enqueue(MockResponse(code = 200, body = "<html>Sign in</html>"))
+    val sync = progressSync(repo)
+
+    assertEquals(false, sync.push(account, bookId))
+    assertNull(syncedProgress.data.first()[bookId.value])
+    assertEquals(setOf(bookId), sync.unsent.value)
+  }
+
   private fun player(
     positionMs: Long,
     isPlaying: Boolean,
@@ -409,6 +453,7 @@ class ProgressSyncTest {
     playerController: PlayerController = mockk {
       coEvery { livePlaybackState(any()) } returns null
     },
+    playStateManager: PlayStateManager = PlayStateManager(),
   ): ProgressSync {
     val accountStore = MemoryDataStore<Account?>(account)
     return ProgressSync(
@@ -419,7 +464,7 @@ class ProgressSyncTest {
         ),
       bookRepository = repo,
       syncedProgressStore = SyncedProgressStore(syncedProgress),
-      playStateManager = PlayStateManager(),
+      playStateManager = playStateManager,
       playerController = playerController,
       clock = clock,
     )
