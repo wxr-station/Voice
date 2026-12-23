@@ -3,6 +3,8 @@ package voice.core.audiobookshelf.sync
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
+import java.io.IOException
+import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -10,20 +12,30 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.SerializationException
+import retrofit2.HttpException
+import voice.core.audiobookshelf.LastSession
 import voice.core.audiobookshelf.PlaceSync
 import voice.core.audiobookshelf.ServerAccount
+import voice.core.audiobookshelf.ServerPlace
 import voice.core.audiobookshelf.ServerReachability
 import voice.core.audiobookshelf.ServerSyncStatus
+import voice.core.audiobookshelf.SyncDetails
+import voice.core.audiobookshelf.account.AccountStore
 import voice.core.audiobookshelf.account.PreferencesStore
 import voice.core.audiobookshelf.account.SyncedProgress
 import voice.core.audiobookshelf.account.SyncedProgressStore
+import voice.core.audiobookshelf.http.AudiobookshelfHttp
+import voice.core.audiobookshelf.itemId
 import voice.core.data.Book
 import voice.core.data.BookId
 import voice.core.data.isRemote
 import voice.core.data.repo.BookRepository
+import voice.core.logging.api.Logger
 import voice.core.playback.playstate.PlayStateManager
 
 @ContributesBinding(AppScope::class)
@@ -38,6 +50,8 @@ internal constructor(
   private val bookRepository: BookRepository,
   private val playStateManager: PlayStateManager,
   private val clock: Clock,
+  private val accountStore: AccountStore,
+  private val http: AudiobookshelfHttp,
 ) : ServerSyncStatus {
 
   override fun place(bookId: BookId): Flow<PlaceSync?> {
@@ -68,6 +82,52 @@ internal constructor(
       }
     }
     return combine(connection, local, now, ::placeSync).distinctUntilChanged()
+  }
+
+  override suspend fun details(bookId: BookId): SyncDetails {
+    val itemId = bookId.itemId ?: return SyncDetails.Unreachable
+    val account = accountStore.data.first()
+    if (account == null || serverAccount.connection.first()?.needsLogin != false) {
+      return SyncDetails.SignedOut
+    }
+    return try {
+      val api = http.authenticatedApi(account.serverUrl)
+      val progress = api.progress(itemId).takeIf { it.isSuccessful }?.body()
+      val session = api.listeningSessions(itemId, itemsPerPage = 1).sessions.firstOrNull()
+      val deviceId = preferencesStore.data.first().deviceId
+      SyncDetails.Loaded(
+        server =
+          progress?.let {
+            ServerPlace(
+              positionMs = (it.currentTime * 1000).toLong(),
+              updatedAt =
+                it.lastUpdate.takeIf { time -> time > 0 }?.let(Instant::fromEpochMilliseconds),
+              fromLastSession =
+                session != null &&
+                  abs(session.currentTime - it.currentTime) <= SESSION_MATCH_SECONDS,
+            )
+          },
+        lastSession =
+          session?.let {
+            LastSession(
+              app = it.deviceInfo?.clientName?.takeIf(String::isNotBlank),
+              device = it.deviceInfo?.deviceName?.takeIf(String::isNotBlank),
+              thisDevice = deviceId != null && it.deviceInfo?.deviceId == deviceId,
+              at = Instant.fromEpochMilliseconds(it.updatedAt),
+              positionMs = (it.currentTime * 1000).toLong(),
+            )
+          },
+      )
+    } catch (e: IOException) {
+      Logger.d("Could not load the sync details: ${e::class.simpleName}")
+      SyncDetails.Unreachable
+    } catch (e: HttpException) {
+      Logger.w(e, "Could not load the sync details: HTTP ${e.code()}")
+      SyncDetails.Unreachable
+    } catch (e: SerializationException) {
+      Logger.w(e, "The server answered the sync details in an unexpected way")
+      SyncDetails.Unreachable
+    }
   }
 
   override val lastSyncAt: Flow<Instant?> =
@@ -126,3 +186,5 @@ internal fun placeSync(
 }
 
 private const val PLAYING_SLACK_MS = 45_000L
+
+private const val SESSION_MATCH_SECONDS = 2.0

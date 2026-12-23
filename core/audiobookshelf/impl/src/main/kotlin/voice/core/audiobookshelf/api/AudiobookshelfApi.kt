@@ -92,4 +92,13 @@ internal interface AudiobookshelfApi {
     @Path("id") sessionId: String,
     @Body request: JsonObject = JsonObject(emptyMap()),
   ): Response<Unit>
+
+  @GET("api/me/progress/{itemId}")
+  suspend fun progress(@Path("itemId") itemId: String): Response<AbsMediaProgress>
+
+  @GET("api/me/item/listening-sessions/{itemId}")
+  suspend fun listeningSessions(
+    @Path("itemId") itemId: String,
+    @Query("itemsPerPage") itemsPerPage: Int,
+  ): ListeningSessionsResponse
 }

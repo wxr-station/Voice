@@ -10,7 +10,40 @@ interface ServerSyncStatus {
   fun place(bookId: BookId): Flow<PlaceSync?>
 
   val lastSyncAt: Flow<Instant?>
+
+  /** product: Asks the server, so the listener can check the place before they switch devices. */
+  suspend fun details(bookId: BookId): SyncDetails
 }
+
+sealed interface SyncDetails {
+
+  /**
+   * product: The server keeps no session for some apps, so the [lastSession] can be older than the
+   * [server] place.
+   */
+  data class Loaded(
+    val server: ServerPlace?,
+    val lastSession: LastSession?,
+  ) : SyncDetails
+
+  data object Unreachable : SyncDetails
+
+  data object SignedOut : SyncDetails
+}
+
+data class ServerPlace(
+  val positionMs: Long,
+  val updatedAt: Instant?,
+  val fromLastSession: Boolean,
+)
+
+data class LastSession(
+  val app: String?,
+  val device: String?,
+  val thisDevice: Boolean,
+  val at: Instant,
+  val positionMs: Long,
+)
 
 sealed interface PlaceSync {
 

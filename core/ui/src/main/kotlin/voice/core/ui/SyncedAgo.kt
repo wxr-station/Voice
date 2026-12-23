@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -34,4 +35,23 @@ fun syncedAgo(at: Instant): String {
       DateUtils.FORMAT_ABBREV_RELATIVE,
     )
     .toString()
+}
+
+/** ux: "yesterday at 10:32 PM", so a listener can match it with what they did. */
+@Composable
+fun clockTime(at: Instant): String {
+  val context = LocalContext.current
+  val atMs = at.toEpochMilliseconds()
+  val time = DateUtils.formatDateTime(context, atMs, DateUtils.FORMAT_SHOW_TIME)
+  return when {
+    DateUtils.isToday(atMs) -> stringResource(StringsR.string.sync_details_today, time)
+    DateUtils.isToday(atMs + DateUtils.DAY_IN_MILLIS) ->
+      stringResource(StringsR.string.sync_details_yesterday, time)
+    else ->
+      DateUtils.formatDateTime(
+        context,
+        atMs,
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+      )
+  }
 }

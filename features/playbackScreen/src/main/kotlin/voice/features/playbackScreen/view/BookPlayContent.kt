@@ -111,7 +111,14 @@ internal fun BookPlayContent(
         onAuthorClick = onAuthorClick,
         modifier = Modifier.fillMaxWidth(),
       )
-      viewState.placeSync?.let { PlaceSyncLine(it) }
+      viewState.placeSync?.let {
+        PlaceSyncButton(
+          placeSync = it,
+          bookId = bookId,
+          positionMs = viewState.bookPlayedTime.inWholeMilliseconds,
+          durationMs = viewState.bookDuration.inWholeMilliseconds,
+        )
+      }
     }
   }
   val control: @Composable (Control) -> Unit = { control ->

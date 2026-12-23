@@ -1,5 +1,6 @@
 package voice.features.playbackScreen.view
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -11,8 +12,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -28,6 +31,7 @@ import voice.core.ui.syncedAgo
 internal fun PlaceSyncLine(
   placeSync: PlaceSync,
   modifier: Modifier = Modifier,
+  onClick: (() -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   val (icon, text) =
@@ -53,7 +57,22 @@ internal fun PlaceSyncLine(
   // ux: only a place that didn't go up asks for attention
   val failed = placeSync is PlaceSync.NotSynced && placeSync.reason != PlaceSync.Reason.Pending
   val color = if (failed) colors.error else colors.onSurfaceVariant
-  Row(modifier = modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+  val openLabel = stringResource(StringsR.string.sync_details_open)
+  Row(
+    modifier =
+      modifier
+        .padding(top = 4.dp)
+        .clip(MaterialTheme.shapes.small)
+        .then(
+          if (onClick != null) {
+            Modifier.clickable(role = Role.Button, onClickLabel = openLabel, onClick = onClick)
+          } else {
+            Modifier
+          },
+        )
+        .padding(vertical = 2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
     Icon(
       painterResource(icon),
       contentDescription = null,
@@ -68,6 +87,14 @@ internal fun PlaceSyncLine(
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )
+    if (onClick != null) {
+      Icon(
+        painterResource(UiR.drawable.ic_chevron_right),
+        contentDescription = null,
+        tint = color,
+        modifier = Modifier.size(16.dp),
+      )
+    }
   }
 }
 

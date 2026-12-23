@@ -186,3 +186,23 @@ internal data class SessionSyncRequest(
   val timeListened: Double,
   val duration: Double,
 )
+
+/** order: The server lists the newest session first. */
+@Serializable
+internal data class ListeningSessionsResponse(
+  val sessions: List<AbsListeningSession> = emptyList(),
+)
+
+@Serializable
+internal data class AbsListeningSession(
+  val currentTime: Double = 0.0,
+  val updatedAt: Long = 0,
+  val deviceInfo: AbsDeviceInfo? = null,
+)
+
+@Serializable
+internal data class AbsDeviceInfo(
+  val deviceId: String? = null,
+  val clientName: String? = null,
+  val deviceName: String? = null,
+)
