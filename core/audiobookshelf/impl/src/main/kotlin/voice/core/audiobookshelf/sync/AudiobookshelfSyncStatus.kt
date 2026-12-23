@@ -81,10 +81,10 @@ internal fun placeSync(
   val moved = !local.playing && local.book != null && local.book.movedAwayFrom(local.synced)
   val confirmedAt = local.synced?.confirmedAt
   return when {
-    problem == PlaceSync.Reason.SignedOut && (local.playing || moved || local.unsent) ->
-      PlaceSync.NotSynced(problem)
-    local.unsent -> PlaceSync.NotSynced(problem ?: PlaceSync.Reason.ServerUnreachable)
-    moved -> PlaceSync.NotSynced(problem ?: PlaceSync.Reason.Pending)
+    // product: a place that moves while the server is away can't be in sync
+    problem != null && (local.playing || moved || local.unsent) -> PlaceSync.NotSynced(problem)
+    local.unsent -> PlaceSync.NotSynced(PlaceSync.Reason.ServerUnreachable)
+    moved -> PlaceSync.NotSynced(PlaceSync.Reason.Pending)
     confirmedAt != null ->
       PlaceSync.Synced(Instant.fromEpochMilliseconds(confirmedAt), local.synced.fromOtherDevice)
     else -> null

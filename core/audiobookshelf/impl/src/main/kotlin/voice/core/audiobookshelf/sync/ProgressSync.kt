@@ -83,13 +83,14 @@ internal class ProgressSync(
   ): Boolean = mutex.withLock {
     val book = bookRepository.get(bookId) ?: return@withLock true
     val synced = syncedProgressStore.data.first()[bookId.value]
-    if (!book.movedAwayFrom(synced) || book.id.itemId == null) {
-      unsent.update { it - bookId }
-      return@withLock true
-    }
+    if (!book.movedAwayFrom(synced) || book.id.itemId == null) return@withLock true
     val sent = send(account, book, serverLastUpdate = synced?.serverLastUpdate ?: 0)
     if (sent != null) remember(bookId, sent)
     sent != null
+  }
+
+  fun markUnsent(bookId: BookId) {
+    unsent.update { it + bookId }
   }
 
   suspend fun markSent(book: Book) = mutex.withLock {

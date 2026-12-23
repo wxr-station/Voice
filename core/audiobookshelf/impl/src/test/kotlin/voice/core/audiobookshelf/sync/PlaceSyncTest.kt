@@ -67,6 +67,18 @@ class PlaceSyncTest {
   }
 
   @Test
+  fun `while playing offline nothing goes up`() {
+    assertEquals(
+      PlaceSync.NotSynced(Reason.Offline),
+      placeSync(Reason.Offline, local(positionMs = 30_000, playing = true)),
+    )
+    assertEquals(
+      PlaceSync.NotSynced(Reason.ServerUnreachable),
+      placeSync(Reason.ServerUnreachable, local(positionMs = 30_000, playing = true)),
+    )
+  }
+
+  @Test
   fun `signed out a new place can't go up`() {
     assertEquals(
       PlaceSync.NotSynced(Reason.SignedOut),
