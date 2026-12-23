@@ -22,6 +22,7 @@ import voice.core.audiobookshelf.AccessSignIn
 import voice.core.audiobookshelf.AudiobookshelfConnection
 import voice.core.audiobookshelf.AudiobookshelfServer
 import voice.core.audiobookshelf.FindServerResult
+import voice.core.audiobookshelf.LoginResult
 import voice.core.audiobookshelf.ServerAccount
 import voice.core.audiobookshelf.ServerLogin
 import voice.core.common.DispatcherProvider
@@ -149,6 +150,40 @@ class AccessLoginTest {
     viewModel.onAccessSignIn()
 
     verify(exactly = 2) { navigator.goTo(match { it is Destination.Activity }) }
+  }
+
+  @Test
+  fun `going back drops the running sign-in`() {
+    coEvery { serverLogin.findServer(any()) } returns behindAccess
+    val viewModel = viewModel(renew = false)
+    viewModel.onAddressChange("books.example.com")
+    viewModel.onFindServer()
+    signIn.value = AccessSignIn.Finishing("books.example.com")
+
+    viewModel.onBack()
+
+    assertEquals(null, signIn.value)
+    assertEquals(AudiobookshelfLoginViewState.Address("books.example.com"), viewModel.state)
+  }
+
+  @Test
+  fun `a password step that Access refuses leads back to Access`() {
+    coEvery { serverLogin.findServer(any()) } returnsMany
+      listOf(FindServerResult.Found(server), behindAccess, FindServerResult.Found(server))
+    coEvery { serverLogin.login(any(), any(), any()) } returns LoginResult.BehindAccess
+    val viewModel = viewModel(renew = false)
+    viewModel.onAddressChange("books.example.com")
+    viewModel.onFindServer()
+    viewModel.onUsernameChange("kim")
+
+    viewModel.onLogin()
+
+    assertEquals(AudiobookshelfLoginViewState.Access("books.example.com"), viewModel.state)
+    signIn.value = AccessSignIn.Done("books.example.com")
+    assertEquals(
+      "kim",
+      assertIs<AudiobookshelfLoginViewState.Credentials>(viewModel.state).username,
+    )
   }
 
   private fun viewModel(renew: Boolean): AudiobookshelfLoginViewModel {

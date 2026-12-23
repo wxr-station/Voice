@@ -1,6 +1,7 @@
 package voice.core.audiobookshelf.access
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -41,6 +42,8 @@ internal class FakeAccessServer {
   @Volatile var accessTokenLifetime = 900
   @Volatile var tokenEndpointDown = false
   @Volatile var accessForbidsRefresh = false
+  @Volatile var hasDiscovery = true
+  @Volatile var holdTokens: CountDownLatch? = null
   @Volatile var absToken = "abs-1"
   @Volatile var absRefreshToken = "abs-refresh-1"
   @Volatile var redirectCoversTo: String? = null
@@ -67,6 +70,8 @@ internal class FakeAccessServer {
 
   private fun answer(request: RecordedRequest): MockResponse {
     val path = request.url.encodedPath
+    if (!hasDiscovery && path.startsWith("/.well-known/")) return MockResponse(code = 404)
+    if (path == "/token") holdTokens?.await()
     access(path, request)?.let {
       return it
     }

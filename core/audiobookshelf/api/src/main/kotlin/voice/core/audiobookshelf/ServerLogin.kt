@@ -60,6 +60,8 @@ sealed interface LoginResult {
 
   data object WrongCredentials : LoginResult
 
+  data object BehindAccess : LoginResult
+
   data object Unreachable : LoginResult
 
   data object Failed : LoginResult

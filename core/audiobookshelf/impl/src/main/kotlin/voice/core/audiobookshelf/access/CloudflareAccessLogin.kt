@@ -74,6 +74,9 @@ internal constructor(
 
   override fun finish(redirect: String) {
     val uri = redirect.toUri()
+    // guard: any app or website can open an address without parameters, and reading them would
+    // crash
+    if (!uri.isHierarchical) return
     val pending =
       try {
         runBlocking { store.data.first().pending }
@@ -82,11 +85,15 @@ internal constructor(
       }
     // guard: any app or website can open the redirect, only the page Voice opened knows the state
     if (pending == null || uri.getQueryParameter("state") != pending.state) return
-    signIn.value = AccessSignIn.Finishing(pending.address)
+    val finishing = AccessSignIn.Finishing(pending.address)
+    signIn.value = finishing
     scope.launch {
       val done = finish(pending, uri.getQueryParameter("code"))
-      signIn.value =
-        if (done) AccessSignIn.Done(pending.address) else AccessSignIn.Failed(pending.address)
+      // guard: the listener may have gone back, and then the answer must not take over another step
+      signIn.compareAndSet(
+        finishing,
+        if (done) AccessSignIn.Done(pending.address) else AccessSignIn.Failed(pending.address),
+      )
     }
   }
 
@@ -97,13 +104,14 @@ internal constructor(
     try {
       val grant = code?.let { oauth.exchange(pending, it, redirectUri) }
       store.updateData {
+        // guard: the listener may have started another sign-in in the meantime
+        val next = it.copy(pending = it.pending.takeIf { current -> current != pending })
         if (grant == null) {
-          it.copy(pending = null)
+          next
         } else {
-          it.copy(
+          next.copy(
             grants = it.grants + (pending.origin to grant),
             needsSignIn = it.needsSignIn - pending.origin,
-            pending = null,
           )
         }
       }

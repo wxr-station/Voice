@@ -170,6 +170,10 @@ class AudiobookshelfLoginViewModel(
         }
         LoginResult.WrongCredentials ->
           state = current.copy(error = CredentialsError.WrongCredentials)
+        LoginResult.BehindAccess -> {
+          knownUsername = current.username
+          findServer(current.serverName)
+        }
         LoginResult.Unreachable -> state = current.copy(error = CredentialsError.Unreachable)
         LoginResult.Failed -> state = current.copy(error = CredentialsError.Failed)
       }
@@ -241,8 +245,10 @@ class AudiobookshelfLoginViewModel(
           navigator.goBack()
           return
         }
-        is AudiobookshelfLoginViewState.Access ->
+        is AudiobookshelfLoginViewState.Access -> {
+          accessLogin.clear()
           AudiobookshelfLoginViewState.Address(address = current.address)
+        }
         is AudiobookshelfLoginViewState.Credentials ->
           AudiobookshelfLoginViewState.Address(address = current.serverName)
         is AudiobookshelfLoginViewState.Libraries ->

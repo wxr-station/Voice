@@ -202,7 +202,12 @@ class MainActivity : AppCompatActivity() {
                     }
                   }
                   is Destination.Activity -> {
-                    startActivity(destination.intent)
+                    try {
+                      startActivity(destination.intent)
+                    } catch (_: ActivityNotFoundException) {
+                      // guard: without the exception, as its message can name the server
+                      Logger.w("No app to open an activity")
+                    }
                   }
                   Destination.BatteryOptimization -> {
                     toBatteryOptimizations()

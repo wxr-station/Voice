@@ -103,12 +103,11 @@ internal class AccessAuth(
 
   private fun refreshExpired(url: HttpUrl) {
     val grant = grant(url) ?: return
-    val now = System.currentTimeMillis()
-    if (now < grant.expiresAt - REFRESH_EARLY_MS) return
+    if (System.currentTimeMillis() < grant.expiresAt - REFRESH_EARLY_MS) return
     try {
       @Suppress("RETURN_VALUE_NOT_USED") refresh(url.origin, refusedToken = grant.accessToken)
-    } catch (e: IOException) {
-      if (now >= grant.expiresAt) throw e
+    } catch (_: IOException) {
+      // guard: the server may no longer be behind Access. If it is, its challenge refreshes again.
     }
   }
 
@@ -131,6 +130,16 @@ internal class AccessAuth(
     }
     update { it.copy(grants = it.grants + (origin to refreshed)) }
     return true
+  }
+
+  suspend fun forget(origin: String) {
+    try {
+      store.updateData {
+        it.copy(grants = it.grants - origin, needsSignIn = it.needsSignIn - origin)
+      }
+    } catch (e: IOException) {
+      Logger.d("Could not forget the Access login: ${e::class.simpleName}")
+    }
   }
 
   private fun setNeedsSignIn(

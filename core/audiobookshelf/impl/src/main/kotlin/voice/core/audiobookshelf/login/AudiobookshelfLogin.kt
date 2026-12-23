@@ -15,6 +15,7 @@ import voice.core.audiobookshelf.LoginResult
 import voice.core.audiobookshelf.PendingLogin
 import voice.core.audiobookshelf.ServerAccount
 import voice.core.audiobookshelf.ServerLogin
+import voice.core.audiobookshelf.access.isAccessChallenge
 import voice.core.audiobookshelf.account.Account
 import voice.core.audiobookshelf.account.AccountStore
 import voice.core.audiobookshelf.api.LoginRequest
@@ -67,6 +68,7 @@ internal constructor(
             when (result) {
               is LoginResult.Success -> "success"
               LoginResult.WrongCredentials -> "wrong_credentials"
+              LoginResult.BehindAccess -> "access"
               LoginResult.Unreachable -> "unreachable"
               LoginResult.Failed -> "failed"
             },
@@ -103,7 +105,11 @@ internal constructor(
         ),
       )
     } catch (e: HttpException) {
-      if (e.code() == 401) LoginResult.WrongCredentials else LoginResult.Failed
+      when {
+        e.response()?.raw()?.isAccessChallenge() == true -> LoginResult.BehindAccess
+        e.code() == 401 -> LoginResult.WrongCredentials
+        else -> LoginResult.Failed
+      }
     } catch (_: IOException) {
       LoginResult.Unreachable
     } catch (e: SerializationException) {
@@ -123,7 +129,10 @@ internal constructor(
   ) {
     analytics.event("audiobookshelf_connected", mapOf("libraries" to libraryIds.size.toString()))
     val current = accountStore.data.first()
-    if (current != null && current.userId != login.account.userId) serverAccount.signOut()
+    if (current != null && current.userId != login.account.userId) {
+      // guard: the new account may be on the same server, behind the Access login of a moment ago
+      serverAccount.signOut(keepAccess = true)
+    }
     accountStore.updateData { login.account.copy(libraryIds = libraryIds) }
     sync.sync(force = true)
   }

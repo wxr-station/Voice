@@ -43,7 +43,7 @@ internal constructor(
   private val currentBookStore: CurrentBookStore,
   private val playerController: PlayerController,
   private val analytics: Analytics,
-  accessAuth: AccessAuth,
+  private val accessAuth: AccessAuth,
 ) : ServerAccount {
 
   override val connection: Flow<AudiobookshelfConnection?> =
@@ -66,7 +66,7 @@ internal constructor(
     sync.sync(force = true)
   }
 
-  override suspend fun signOut() {
+  override suspend fun signOut(keepAccess: Boolean) {
     val account = accountStore.data.first() ?: return
     analytics.event("audiobookshelf_signed_out")
     // order: without the account no sync starts anymore, and the one that may still run would bring
@@ -86,6 +86,7 @@ internal constructor(
     try {
       @Suppress("RETURN_VALUE_NOT_USED") http.api(account.serverUrl).logout(account.refreshToken)
     } catch (_: IOException) {}
+    if (!keepAccess) accessAuth.forget(account.serverUrl.toHttpUrl().origin)
   }
 }
 

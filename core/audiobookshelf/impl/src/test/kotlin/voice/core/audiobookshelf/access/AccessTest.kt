@@ -14,9 +14,12 @@ import coil3.fetch.SourceFetchResult
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.Options
 import coil3.toUri
+import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -31,7 +34,9 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -254,6 +259,7 @@ class AccessTest {
   @Test
   fun `Access that can't be reached looks like a server that is offline`() = runTest {
     signedIn(expiresAt = 0)
+    server.accessToken = "newer"
     server.tokenEndpointDown = true
     val before = accessStore.data.first()
 
@@ -286,6 +292,75 @@ class AccessTest {
     assertEquals("1", api().me().id)
 
     assertTrue(accessStore.data.first().needsSignIn.isEmpty())
+  }
+
+  @Test
+  fun `a server that no longer has Access in front works with an expired Access token`() = runTest {
+    signedIn(expiresAt = 0)
+    server.protected = false
+    server.hasDiscovery = false
+
+    assertEquals("1", api().me().id)
+  }
+
+  @Test
+  fun `an address without parameters doesn't crash`() = runTest {
+    val access = accessLogin()
+    assertNotNull(access.start(server.url, "typed"))
+
+    access.finish("app:x")
+
+    assertNull(access.signIn.value)
+  }
+
+  @Test
+  fun `a sign-in the listener went back from stays quiet and leaves the next one alone`() =
+    runTest {
+      val access = accessLogin()
+      val first = assertNotNull(access.start(server.url, "first")).toHttpUrl()
+      server.holdTokens = CountDownLatch(1)
+      access.finish("app:/oauth/callback?code=code&state=${first.queryParameter("state")}")
+      access.clear()
+      val _ = access.start(server.url, "second")
+      server.holdTokens?.countDown()
+
+      val state = accessStore.data.first { it.grants.isNotEmpty() }
+
+      assertEquals("second", state.pending?.address)
+      withContext(Dispatchers.IO) { delay(200) }
+      assertNull(access.signIn.value)
+    }
+
+  @Test
+  fun `a login that Access refused isn't a wrong password`() = runTest {
+    signedIn()
+    server.accessToken = "over"
+    server.accessRefreshToken = "over"
+
+    val result =
+      audiobookshelfLogin()
+        .login(AudiobookshelfServer(server.url, "2.37.1", passwordLogin = true), "paul", "voice")
+
+    assertEquals(LoginResult.BehindAccess, result)
+  }
+
+  @Test
+  fun `signing out forgets the Access login`() = runTest {
+    signedIn()
+
+    account().signOut()
+
+    assertEquals("access-1", server.requestsTo("/logout").single().headers["cf-access-token"])
+    assertEquals(AccessState(), accessStore.data.first())
+  }
+
+  @Test
+  fun `changing the account keeps the Access login`() = runTest {
+    signedIn()
+
+    account().signOut(keepAccess = true)
+
+    assertNotNull(accessStore.data.first().grants[server.origin])
   }
 
   @Test
@@ -435,10 +510,10 @@ class AccessTest {
       http = http,
       previews = LibrariesPreviews(http, context),
       sync = sync,
-      progressSync = mockk(),
-      downloads = mockk(),
-      contentRepo = mockk(),
-      currentBookStore = mockk(),
+      progressSync = mockk(relaxed = true),
+      downloads = mockk(relaxed = true),
+      contentRepo = mockk { coEvery { all() } returns emptyList() },
+      currentBookStore = mockk { every { data } returns flowOf(null) },
       playerController = mockk(),
       analytics = mockk(relaxed = true),
       accessAuth = auth,

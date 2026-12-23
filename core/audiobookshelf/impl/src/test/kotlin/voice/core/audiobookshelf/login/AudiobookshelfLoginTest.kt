@@ -223,7 +223,7 @@ class AudiobookshelfLoginTest {
     val login = assertIs<LoginResult.Success>(serverLogin.login(found.server, "kim", "voice"))
     serverLogin.connect(login.login, listOf("library"))
 
-    coVerify { serverAccount.signOut() }
+    coVerify { serverAccount.signOut(keepAccess = true) }
     assertEquals("2", accountStore.data.first()?.userId)
   }
 

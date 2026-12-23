@@ -11,6 +11,8 @@ Cloudflare Access. It installs next to the original app.
 - Each request to the server has the Access token in `cf-access-token`, without "Bearer". The token of Audiobookshelf
   stays in `Authorization`.
 - Gradle publishes no build scans.
+- The emulator scripts open the fork's foss build. The smoke tests in `smoke-tests/` still name the original app, so
+  they don't test this one.
 
 ## Cloudflare Access settings
 
