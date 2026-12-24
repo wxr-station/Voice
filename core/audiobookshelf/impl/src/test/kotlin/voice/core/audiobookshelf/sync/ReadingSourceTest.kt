@@ -72,6 +72,16 @@ class ReadingSourceTest {
   }
 
   @Test
+  fun `a finished book matches at its end and at the time the server has`() = runBlocking {
+    server.enqueue(MockResponse(code = 200, body = sources(percent = 100.0, at = "null")))
+    server.enqueue(MockResponse(code = 200, body = sources(percent = 31.4, at = "null")))
+
+    repeat(2) {
+      assertEquals("KOReader", devices(placeMs = 1_000_000)!!.single { it.isSource }.app)
+    }
+  }
+
+  @Test
   fun `a place that differs clearly has devices but no source`() = runBlocking {
     server.enqueue(MockResponse(code = 200, body = sources(percent = 35.0, at = "null")))
 
@@ -97,8 +107,13 @@ class ReadingSourceTest {
       repeat(3) { assertNull(devices()) }
     }
 
-  private suspend fun devices(progress: AbsMediaProgress = this.progress) =
-    readingDevices(api, "item", progress) { app, device -> app == "Voice" && device == "Phone" }
+  private suspend fun devices(
+    progress: AbsMediaProgress = this.progress,
+    placeMs: Long = (progress.currentTime * 1000).toLong(),
+  ) =
+    readingDevices(api, "item", progress, placeMs) { app, device ->
+      app == "Voice" && device == "Phone"
+    }
 
   private fun sources(
     percent: Double,

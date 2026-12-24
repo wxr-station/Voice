@@ -17,9 +17,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import voice.core.audiobookshelf.PlaceMoved
+import voice.core.audiobookshelf.ServerSyncStatus
 import voice.core.common.rootGraphAs
 import voice.core.data.BookId
 import voice.core.ui.CoverTheme
@@ -27,20 +32,30 @@ import voice.core.ui.CoverTheme
 /** product: Tells the listener once when another device moved places, with a way back for each. */
 @Composable
 fun PlaceMovedPopup() {
-  val status = remember { rootGraphAs<PlaceSyncGraph>().serverSyncStatus }
+  PlaceMovedPopup(remember { rootGraphAs<PlaceSyncGraph>().serverSyncStatus })
+}
+
+@Composable
+internal fun PlaceMovedPopup(status: ServerSyncStatus) {
   val moved by remember { status.placesMoved }.collectAsState(initial = emptyList())
-  var answered by remember { mutableStateOf(emptySet<Move>()) }
+  // guard: each answer hides its move until it is stored, and after that the same device can make
+  // the same move again
+  val answered = remember { mutableStateMapOf<Move, Job>() }
+  val scope = rememberCoroutineScope()
+  val currentMoved by rememberUpdatedState(moved)
   var round by remember { mutableIntStateOf(0) }
-  // guard: after an answer is done, the same device can make the same move again
-  LaunchedEffect(moved) { answered = answered.intersect(moved.map { it.move }.toSet()) }
+  LaunchedEffect(moved) { answered.forgetStored(moved) }
   val open = moved.filter { it.move !in answered }
   if (open.isEmpty()) return
   val sources = remember { mutableStateMapOf<Move, MovedSource>() }
+  // perf: many moved books must not flood a slow server
+  val loads = remember { Semaphore(permits = 3) }
   open.forEach { moved ->
     // guard: each move loads its own source, so none shows the one of another move
     key(moved.move) {
       LaunchedEffect(moved.move) {
-        movedSource(moved) { status.details(moved.bookId) }.collect { sources[moved.move] = it }
+        movedSource(moved) { loads.withPermit { status.details(moved.bookId) } }
+          .collect { sources[moved.move] = it }
       }
     }
   }
@@ -51,8 +66,14 @@ fun PlaceMovedPopup() {
       source = { sources[it.move] ?: MovedSource.Loading },
       onAnswer = { moves, undo ->
         // ux: the work can take a few seconds on a slow server, the sheet goes at once
-        answered = answered + moves.map { it.move }
-        moves.forEach { status.dismissPlaceMoved(it, undo) }
+        moves.forEach { move ->
+          val job = status.dismissPlaceMoved(move, undo)
+          answered[move.move] = job
+          scope.launch {
+            job.join()
+            answered.forgetStored(currentMoved)
+          }
+        }
       },
       onClose = { round++ },
     )
@@ -65,6 +86,11 @@ private data class Move(
   val previousPositionMs: Long,
   val positionMs: Long,
 )
+
+private fun MutableMap<Move, Job>.forgetStored(moved: List<PlaceMoved>) {
+  val waiting = moved.map { it.move }
+  keys.filter { getValue(it).isCompleted && it !in waiting }.forEach { remove(it) }
+}
 
 private val PlaceMoved.move
   get() = Move(bookId, previousPositionMs, positionMs)

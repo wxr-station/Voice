@@ -14,6 +14,7 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -158,8 +159,13 @@ internal constructor(
     }
     val known = async {
       if (progress == null || server == null) return@async null
-      val place = progress.copy(currentTime = server.positionMs / 1000.0)
-      readingDevices(readingSourcesApi(serverUrl), itemId, place, ::isThisPhone)
+      readingDevices(
+        api = readingSourcesApi(serverUrl),
+        itemId = itemId,
+        progress = progress,
+        placeMs = server.positionMs,
+        isThisPhone = ::isThisPhone,
+      )
     }
     val session = api.listeningSessions(itemId, itemsPerPage = 1).sessions.firstOrNull()
     val deviceId = preferencesStore.data.first().deviceId
@@ -217,9 +223,9 @@ internal constructor(
   override fun dismissPlaceMoved(
     moved: PlaceMoved,
     undo: Boolean,
-  ) {
+  ): Job {
     // guard: the popup leaves as soon as the move is dismissed, so its scope can't do the work
-    scope.launch {
+    return scope.launch {
       val account = accountStore.data.first()?.takeUnless { it.needsLogin }
       val done = progressSync.dismissMoved(account, moved.bookId, moved.previousPositionMs, undo)
       // guard: the debounce of local changes can miss a move and its undo in a few seconds

@@ -1,6 +1,7 @@
 package voice.core.audiobookshelf
 
 import kotlin.time.Instant
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import voice.core.data.BookId
 
@@ -21,12 +22,13 @@ interface ServerSyncStatus {
   val placesMoved: Flow<List<PlaceMoved>>
 
   /**
-   * product: Runs on after the popup is gone. With [undo], goes back to the place of this phone.
+   * product: Runs on after the popup is gone, until the job completes. With [undo], goes back to
+   * the place of this phone.
    */
   fun dismissPlaceMoved(
     moved: PlaceMoved,
     undo: Boolean,
-  )
+  ): Job
 }
 
 data class PlaceMoved(

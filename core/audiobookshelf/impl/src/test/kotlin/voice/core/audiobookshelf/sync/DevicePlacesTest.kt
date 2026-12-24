@@ -64,6 +64,15 @@ class DevicePlacesTest {
   }
 
   @Test
+  fun `of two devices at the same place the one of the session is the source`() {
+    val twin = tablet.copy(device = "Other")
+    assertEquals(
+      listOf(tablet.copy(isSource = true, positionMs = 80_000), twin),
+      places(known = listOf(twin, tablet), session = tablet, fromSession = true),
+    )
+  }
+
+  @Test
   fun `a book the service doesn't know still has the last session`() {
     assertEquals(listOf(tablet), places(known = emptyList(), session = tablet))
   }

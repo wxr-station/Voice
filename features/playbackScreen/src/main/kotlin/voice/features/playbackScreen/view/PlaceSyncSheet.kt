@@ -58,8 +58,10 @@ internal fun PlaceSyncButton(
   val currentPositionMs by rememberUpdatedState(positionMs)
   val currentSpeed by rememberUpdatedState(playbackSpeed)
   val syncing by graph.serverLibrary.syncing.collectAsState()
-  LaunchedEffect(reload) {
-    checked = null
+  LaunchedEffect(reload) { checked = null }
+  // guard: a sync, a report or a jump while the sheet is open makes the last answer an old one
+  val pausedAtMs = positionMs.takeIf { playbackSpeed == null }
+  LaunchedEffect(reload, placeSync, pausedAtMs) {
     val details = graph.serverSyncStatus.details(bookId)
     // guard: a book that plays moves on from this answer of the server
     checked = CheckedDetails(details, currentPositionMs, currentSpeed)

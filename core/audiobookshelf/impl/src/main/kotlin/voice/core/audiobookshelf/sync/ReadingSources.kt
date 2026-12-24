@@ -47,6 +47,7 @@ internal suspend fun readingDevices(
   api: ReadingSourcesApi,
   itemId: String,
   progress: AbsMediaProgress,
+  placeMs: Long,
   isThisPhone: (app: String?, device: String?) -> Boolean,
 ): List<DevicePlace>? {
   if (progress.duration <= 0) return emptyList()
@@ -76,7 +77,11 @@ internal suspend fun readingDevices(
   val currentSource =
     body.current.source?.takeIf {
       val percent = body.current.percent
-      percent != null && abs(percent / 100 * progress.duration - progress.currentTime) <= tolerance
+      // product: a finished book is at its end, whatever time the server has for it
+      percent != null &&
+        listOf(progress.currentTime, placeMs / 1000.0).any { seconds ->
+          abs(percent / 100 * progress.duration - seconds) <= tolerance
+        }
     }
   return body.sources.mapNotNull { source ->
     val app = source.app?.takeIf(String::isNotBlank)
@@ -112,7 +117,8 @@ internal fun devicePlaces(
   val listed = known?.ifEmpty { null } ?: listOfNotNull(session)
   // format: the service can have a friendlier name for the device of the session
   val listedSession = session?.let {
-    listed.find { it.app == session.app && it.isNear(session) } ?: session
+    val candidates = listed.filter { it.app == session.app && it.isNear(session) }
+    candidates.find { it.device == session.device } ?: candidates.singleOrNull() ?: session
   }
   val source =
     when {
