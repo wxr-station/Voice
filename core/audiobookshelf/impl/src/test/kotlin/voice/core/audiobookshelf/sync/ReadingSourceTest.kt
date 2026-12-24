@@ -10,7 +10,7 @@ import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Before
-import voice.core.audiobookshelf.PlaceSource
+import voice.core.audiobookshelf.DevicePlace
 import voice.core.audiobookshelf.api.AbsMediaProgress
 
 // platform: runTest skips time, so the timeout would end each real request at once
@@ -34,67 +34,71 @@ class ReadingSourceTest {
   }
 
   @Test
-  fun `the source of a matching place is named`() = runBlocking {
+  fun `the source of a matching place and the other devices are named`() = runBlocking {
     server.enqueue(MockResponse(code = 200, body = sources(percent = 31.4, at = "1798000000")))
 
     assertEquals(
-      PlaceSource("KOReader", "Reader", Instant.fromEpochSeconds(1_798_000_000)),
-      readingSource(api, "item", progress),
+      listOf(
+        DevicePlace(
+          app = "KOReader",
+          device = "Reader",
+          positionMs = 314_000,
+          at = Instant.fromEpochSeconds(1_798_000_000),
+          isSource = true,
+        ),
+        DevicePlace(
+          app = "Voice",
+          device = "Phone",
+          positionMs = 200_000,
+          at = null,
+          thisPhone = true,
+        ),
+      ),
+      devices(),
     )
     assertEquals("/reading-sources?item=item", server.takeRequest().url.encodedPathAndQuery())
-  }
-
-  @Test
-  fun `a source without a time is still named`() = runBlocking {
-    server.enqueue(MockResponse(code = 200, body = sources(percent = 31.4, at = "null")))
-
-    assertEquals(PlaceSource("KOReader", "Reader", null), readingSource(api, "item", progress))
-  }
-
-  @Test
-  fun `a redirect to a sign-in page has no source`() = runBlocking {
-    server.enqueue(
-      MockResponse(code = 302, headers = okhttp3.Headers.headersOf("Location", "/login")),
-    )
-
-    assertNull(readingSource(api, "item", progress))
   }
 
   @Test
   fun `a rounded percent of a long book still matches`() = runBlocking {
     server.enqueue(MockResponse(code = 200, body = sources(percent = 31.3, at = "null")))
 
-    assertEquals(
-      PlaceSource("KOReader", "Reader", null),
-      readingSource(
-        api,
-        "item",
+    val devices =
+      devices(
         AbsMediaProgress(libraryItemId = "item", duration = 144_000.0, currentTime = 45_130.0),
-      ),
-    )
+      )
+
+    assertEquals("KOReader", devices!!.single { it.isSource }.app)
   }
 
   @Test
-  fun `a place that differs clearly has no source`() = runBlocking {
+  fun `a place that differs clearly has devices but no source`() = runBlocking {
     server.enqueue(MockResponse(code = 200, body = sources(percent = 35.0, at = "null")))
 
-    assertNull(readingSource(api, "item", progress))
+    assertEquals(listOf(false, false), devices()!!.map { it.isSource })
   }
 
   @Test
-  fun `a missing or broken service has no source`() = runBlocking {
+  fun `a book the service doesn't know has no devices`() = runBlocking {
     server.enqueue(MockResponse(code = 404, body = """{"error":"no such book"}"""))
-    server.enqueue(MockResponse(code = 503, body = """{"error":"down"}"""))
-    server.enqueue(MockResponse(code = 200, body = "<html>Sign in</html>"))
-    server.enqueue(
-      MockResponse(
-        code = 200,
-        body = """{"current":{"percent":31.4,"source":null,"changedAt":null},"sources":[]}""",
-      ),
-    )
 
-    repeat(4) { assertNull(readingSource(api, "item", progress)) }
+    assertEquals(emptyList(), devices())
   }
+
+  @Test
+  fun `a service that is down, broken or behind a sign-in is told apart from no devices`() =
+    runBlocking {
+      server.enqueue(MockResponse(code = 503, body = """{"error":"down"}"""))
+      server.enqueue(MockResponse(code = 200, body = "<html>Sign in</html>"))
+      server.enqueue(
+        MockResponse(code = 302, headers = okhttp3.Headers.headersOf("Location", "/login")),
+      )
+
+      repeat(3) { assertNull(devices()) }
+    }
+
+  private suspend fun devices(progress: AbsMediaProgress = this.progress) =
+    readingDevices(api, "item", progress) { app, device -> app == "Voice" && device == "Phone" }
 
   private fun sources(
     percent: Double,
