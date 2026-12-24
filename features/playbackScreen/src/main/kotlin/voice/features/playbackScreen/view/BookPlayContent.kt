@@ -115,8 +115,11 @@ internal fun BookPlayContent(
         PlaceSyncButton(
           placeSync = it,
           bookId = bookId,
+          title = viewState.title,
           positionMs = viewState.bookPlayedTime.inWholeMilliseconds,
           durationMs = viewState.bookDuration.inWholeMilliseconds,
+          chapter = viewState.chapterNumber.takeIf { viewState.chapterCount > 1 },
+          playbackSpeed = viewState.playbackSpeed.takeIf { viewState.playing },
         )
       }
     }

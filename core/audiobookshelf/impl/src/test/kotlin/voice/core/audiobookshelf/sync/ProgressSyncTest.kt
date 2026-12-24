@@ -448,7 +448,15 @@ class ProgressSyncTest {
     assertEquals(20_000, syncedProgress.data.first().getValue(bookId.value).movedFromMs)
     assertEquals(80_000, repo.get(bookId)!!.position)
 
-    assertTrue(sync.dismissMoved(account = null, bookId, previousMs = 20_000, undo = true))
+    assertTrue(
+      sync.dismissMoved(
+        account = null,
+        bookId,
+        previousMs = 20_000,
+        movedToMs = 80_000,
+        undo = true,
+      ),
+    )
     assertNull(syncedProgress.data.first().getValue(bookId.value).movedFromMs)
     assertEquals(20_000, repo.get(bookId)!!.position)
   }
@@ -462,7 +470,7 @@ class ProgressSyncTest {
     val sync = progressSync(repo)
 
     sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
-    sync.dismissMoved(account = null, bookId, previousMs = 20_000, undo = false)
+    sync.dismissMoved(account = null, bookId, previousMs = 20_000, movedToMs = 80_000, undo = false)
 
     assertNull(syncedProgress.data.first().getValue(bookId.value).movedFromMs)
     assertEquals(80_000, repo.get(bookId)!!.position)
@@ -513,6 +521,28 @@ class ProgressSyncTest {
   }
 
   @Test
+  fun `an answer to a move doesn't answer a newer one`() = runTest {
+    val repo = MemoryBookRepository(book(positionMs = 20_000))
+    syncedProgress.updateData {
+      mapOf(bookId.value to SyncedProgress(20_000, finished = false, serverLastUpdate = 5))
+    }
+    val sync = progressSync(repo)
+    sync.syncAll(account, listOf(serverProgress(currentTime = 50.0, lastUpdate = 10)))
+    sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 20)))
+
+    sync.dismissMoved(
+      account = null,
+      bookId,
+      previousMs = 20_000,
+      movedToMs = 50_000,
+      undo = true,
+    )
+
+    assertEquals(20_000, syncedProgress.data.first().getValue(bookId.value).movedFromMs)
+    assertEquals(80_000, repo.get(bookId)!!.position)
+  }
+
+  @Test
   fun `an old undo doesn't go back past a newer move`() = runTest {
     val repo = MemoryBookRepository(book(positionMs = 20_000))
     syncedProgress.updateData {
@@ -521,7 +551,7 @@ class ProgressSyncTest {
     val sync = progressSync(repo)
     sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
 
-    sync.dismissMoved(account = null, bookId, previousMs = 10_000, undo = true)
+    sync.dismissMoved(account = null, bookId, previousMs = 10_000, movedToMs = 80_000, undo = true)
 
     assertEquals(20_000, syncedProgress.data.first().getValue(bookId.value).movedFromMs)
     assertEquals(80_000, repo.get(bookId)!!.position)
@@ -538,7 +568,7 @@ class ProgressSyncTest {
     sync.syncAll(account, listOf(serverProgress(currentTime = 80.0, lastUpdate = 10)))
     playStateManager.playState = PlayStateManager.PlayState.Playing(bookId)
 
-    sync.dismissMoved(account = null, bookId, previousMs = 20_000, undo = true)
+    sync.dismissMoved(account = null, bookId, previousMs = 20_000, movedToMs = 80_000, undo = true)
 
     assertEquals(80_000, repo.get(bookId)!!.position)
   }
@@ -559,7 +589,9 @@ class ProgressSyncTest {
       ),
     )
 
-    assertFalse(sync.dismissMoved(account, bookId, previousMs = 20_000, undo = true))
+    assertFalse(
+      sync.dismissMoved(account, bookId, previousMs = 20_000, movedToMs = 80_000, undo = true),
+    )
     assertEquals(80_000, repo.get(bookId)!!.position)
   }
 

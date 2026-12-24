@@ -1,5 +1,6 @@
 package voice.core.audiobookshelf.sync
 
+import android.os.Build
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -13,7 +14,10 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -26,7 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import okhttp3.OkHttpClient
 import retrofit2.HttpException
-import voice.core.audiobookshelf.LastSession
+import voice.core.audiobookshelf.DevicePlace
 import voice.core.audiobookshelf.PlaceMoved
 import voice.core.audiobookshelf.PlaceSync
 import voice.core.audiobookshelf.ServerAccount
@@ -44,6 +48,7 @@ import voice.core.audiobookshelf.itemId
 import voice.core.data.Book
 import voice.core.data.BookId
 import voice.core.data.isRemote
+import voice.core.data.markForPosition
 import voice.core.data.repo.BookRepository
 import voice.core.logging.api.Logger
 import voice.core.playback.playstate.PlayStateManager
@@ -120,45 +125,7 @@ internal constructor(
       return SyncDetails.SignedOut
     }
     return try {
-      val api = http.authenticatedApi(account.serverUrl)
-      val progress = api.progress(itemId).takeIf { it.isSuccessful }?.body()
-      val session = api.listeningSessions(itemId, itemsPerPage = 1).sessions.firstOrNull()
-      val deviceId = preferencesStore.data.first().deviceId
-      val synced = syncedProgressStore.data.first()[bookId.value]
-      SyncDetails.Loaded(
-        server =
-          progress?.let {
-            // product: Voice sends seeks without a session, so what it sent itself counts first
-            val fromThisPhone =
-              synced?.sentHere == true &&
-                abs(synced.positionMs / 1000.0 - it.currentTime) <= SESSION_MATCH_SECONDS
-            val fromLastSession =
-              !fromThisPhone &&
-                session != null &&
-                abs(session.currentTime - it.currentTime) <= SESSION_MATCH_SECONDS &&
-                abs(session.updatedAt - it.lastUpdate) <= SESSION_MATCH_MS
-            ServerPlace(
-              positionMs = (it.currentTime * 1000).toLong(),
-              updatedAt =
-                it.lastUpdate.takeIf { time -> time > 0 }?.let(Instant::fromEpochMilliseconds),
-              fromLastSession = fromLastSession,
-              fromThisPhone = fromThisPhone,
-              source =
-                if (fromThisPhone || fromLastSession) null
-                else readingSource(readingSourcesApi(account.serverUrl), itemId, it),
-            )
-          },
-        lastSession =
-          session?.let {
-            LastSession(
-              app = it.deviceInfo?.clientName?.takeIf(String::isNotBlank),
-              device = it.deviceInfo?.deviceName?.takeIf(String::isNotBlank),
-              thisDevice = deviceId != null && it.deviceInfo?.deviceId == deviceId,
-              at = Instant.fromEpochMilliseconds(it.updatedAt),
-              positionMs = (it.currentTime * 1000).toLong(),
-            )
-          },
-      )
+      loadDetails(bookId, itemId, account.serverUrl)
     } catch (e: IOException) {
       Logger.d("Could not load the sync details: ${e::class.simpleName}")
       SyncDetails.Unreachable
@@ -171,44 +138,103 @@ internal constructor(
     }
   }
 
-  override val placeMoved: Flow<PlaceMoved?> =
+  private suspend fun loadDetails(
+    bookId: BookId,
+    itemId: String,
+    serverUrl: String,
+  ): SyncDetails.Loaded = coroutineScope {
+    val api = http.authenticatedApi(serverUrl)
+    // order: this request renews an expired Access token, which the service can't do by itself
+    val response = api.progress(itemId)
+    // guard: only this answer means no place, a server that just wakes up can send other errors
+    if (!response.isSuccessful && response.code() != HTTP_NOT_FOUND) throw HttpException(response)
+    val progress = response.body()
+    val book = bookRepository.get(bookId)
+    val server = progress?.let {
+      ServerPlace(
+        // mirror: a finished book is at its end, like in [ProgressSync]
+        positionMs = book?.progressOnServer(it)?.positionMs ?: (it.currentTime * 1000).toLong(),
+        updatedAt = it.lastUpdate.takeIf { time -> time > 0 }?.let(Instant::fromEpochMilliseconds),
+      )
+    }
+    val known = async {
+      if (progress == null || server == null) return@async null
+      readingDevices(
+        api = readingSourcesApi(serverUrl),
+        itemId = itemId,
+        progress = progress,
+        placeMs = server.positionMs,
+        isThisPhone = ::isThisPhone,
+      )
+    }
+    val session = api.listeningSessions(itemId, itemsPerPage = 1).sessions.firstOrNull()
+    val deviceId = preferencesStore.data.first().deviceId
+    val synced = syncedProgressStore.data.first()[bookId.value]
+    val devices = known.await()
+    SyncDetails.Loaded(
+      server = server,
+      devices =
+        devicePlaces(
+          known = devices,
+          server = server,
+          fromThisPhone =
+            server != null &&
+              synced?.sentHere == true &&
+              abs(synced.positionMs - server.positionMs) <= SESSION_MATCH_SECONDS * 1000,
+          session =
+            session?.let {
+              DevicePlace(
+                app = it.deviceInfo?.clientName?.takeIf(String::isNotBlank),
+                device = it.deviceInfo?.deviceName?.takeIf(String::isNotBlank),
+                positionMs = (it.currentTime * 1000).toLong(),
+                at = Instant.fromEpochMilliseconds(it.updatedAt),
+                thisPhone = deviceId != null && it.deviceInfo?.deviceId == deviceId,
+              )
+            },
+          fromSession =
+            progress != null &&
+              session != null &&
+              abs(session.currentTime - progress.currentTime) <= SESSION_MATCH_SECONDS &&
+              abs(session.updatedAt - progress.lastUpdate) <= SESSION_MATCH_MS,
+        ),
+      allDevices = progress == null || devices != null,
+    )
+  }
+
+  // format: the service has no id of this phone, only the names Voice gives the server, so another
+  // phone of the same model looks like this one
+  private fun isThisPhone(
+    app: String?,
+    device: String?,
+  ): Boolean = app == VOICE_CLIENT_NAME && device?.endsWith(Build.MODEL, ignoreCase = true) == true
+
+  override val placesMoved: Flow<List<PlaceMoved>> =
     combine(
         syncedProgressStore.data,
         bookRepository.flow(),
         playStateManager.playStateFlow,
       ) { synced, books, playState ->
         // ux: never over a book that plays
-        if (playState is PlayStateManager.PlayState.Playing) return@combine null
-        books
-          .mapNotNull { book ->
-            val progress = synced[book.id.value] ?: return@mapNotNull null
-            val previous = progress.movedFromMs ?: return@mapNotNull null
-            // guard: a place moved here since then is newer than the move
-            if (book.movedAwayFrom(progress)) return@mapNotNull null
-            progress.serverLastUpdate to
-              PlaceMoved(
-                bookId = book.id,
-                title = book.name,
-                positionMs = book.position,
-                previousPositionMs = previous,
-                durationMs = book.duration,
-                at =
-                  progress.serverLastUpdate.takeIf { it > 0 }?.let(Instant::fromEpochMilliseconds),
-              )
-          }
-          .maxByOrNull { it.first }
-          ?.second
+        if (playState is PlayStateManager.PlayState.Playing) emptyList()
+        else placesMoved(synced, books)
       }
       .distinctUntilChanged()
 
   override fun dismissPlaceMoved(
     moved: PlaceMoved,
     undo: Boolean,
-  ) {
+  ): Job {
     // guard: the popup leaves as soon as the move is dismissed, so its scope can't do the work
-    scope.launch {
+    return scope.launch {
       val account = accountStore.data.first()?.takeUnless { it.needsLogin }
-      val done = progressSync.dismissMoved(account, moved.bookId, moved.previousPositionMs, undo)
+      val done =
+        progressSync.dismissMoved(
+          account = account,
+          bookId = moved.bookId,
+          previousMs = moved.previousPositionMs,
+          movedToMs = moved.positionMs,
+          undo = undo,
+        )
       // guard: the debounce of local changes can miss a move and its undo in a few seconds
       if (undo || !done) sync.sync(force = true)
     }
@@ -240,6 +266,40 @@ internal data class LocalPlace(
   val playing: Boolean,
   val unsent: Boolean,
 )
+
+internal fun placesMoved(
+  synced: Map<String, SyncedProgress>,
+  books: List<Book>,
+): List<PlaceMoved> =
+  books
+    .mapNotNull { book ->
+      val progress = synced[book.id.value] ?: return@mapNotNull null
+      val previous = progress.movedFromMs ?: return@mapNotNull null
+      // guard: a place moved here since then is newer than the move
+      if (book.movedAwayFrom(progress)) return@mapNotNull null
+      PlaceMoved(
+        bookId = book.id,
+        title = book.name,
+        cover = book.coverUrl,
+        positionMs = book.position,
+        previousPositionMs = previous,
+        durationMs = book.duration,
+        at = progress.serverLastUpdate.takeIf { it > 0 }?.let(Instant::fromEpochMilliseconds),
+        chapter = book.chapterNumberAt(book.position),
+        previousChapter = book.chapterNumberAt(previous),
+      )
+    }
+    .sortedByDescending { it.at }
+
+private fun Book.chapterNumberAt(positionMs: Long): Int? {
+  if (chapters.sumOf { it.chapterMarks.size } <= 1) return null
+  val position = positionAt(positionMs)
+  val index = chapters.indexOfFirst { it.id == position.chapterId }
+  val chapter = chapters.getOrNull(index) ?: return null
+  return chapters.take(index).sumOf { it.chapterMarks.size } +
+    chapter.chapterMarks.indexOf(chapter.markForPosition(position.positionInChapter)) +
+    1
+}
 
 /** product: Says synced only when nothing newer than the confirmed place waits to go up. */
 internal fun placeSync(

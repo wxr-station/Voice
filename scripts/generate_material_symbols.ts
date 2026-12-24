@@ -92,6 +92,7 @@ const ICONS: [string, ...Option[]][] = [
   ["star", "play"],
   ["swap_horiz"],
   ["sync"],
+  ["sync_problem"],
   ["touch_app"],
   ["undo", "mirrored"],
   ["vibration"],

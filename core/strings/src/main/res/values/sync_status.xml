@@ -13,39 +13,65 @@
     <string name="sync_status_signed_out" translatable="false">Not synced, sign in again</string>
     <!-- Click label of the sync line on the player, for TalkBack. -->
     <string name="sync_details_open" translatable="false">Show sync details</string>
-    <string name="sync_details_title" translatable="false">Your place</string>
-    <string name="sync_details_this_phone" translatable="false">On this phone</string>
-    <string name="sync_details_server" translatable="false">On the server</string>
-    <!-- The device and app of the last listening session the server knows for this book. -->
-    <string name="sync_details_last_session" translatable="false">Last listening session</string>
-    <!-- %1$s is a place in the book like 1:02:31, %2$s a time like "yesterday at 6:30 AM". -->
-    <string name="sync_details_place_synced" translatable="false">%1$s, synced %2$s</string>
-    <!-- %s is like "Voice on this phone" or "Abs Android on Amazon KFTRWI". -->
-    <string name="sync_details_from" translatable="false">From %s</string>
-    <!-- %1$s is like "KOReader on Kindle", %2$s a time like "yesterday at 10:32 PM", when the place moved there. -->
-    <string name="sync_details_from_at" translatable="false">From %1$s, %2$s</string>
-    <!-- The server has no session for the app that moved the place, so it can't say which. -->
-    <string name="sync_details_from_other_app" translatable="false">From another app</string>
+    <!-- Status lines in the sheet with the sync details of a book. -->
+    <string name="sync_details_agrees" translatable="false">This phone and the server agree</string>
+    <string name="sync_details_checking" translatable="false">Checking the server…</string>
+    <!-- %1$s is a place in the book like 7:51:45, %2$s is like "12 min back" or "5 h 37 min forward". -->
+    <string name="sync_details_differs" translatable="false">The server is at %1$s, %2$s</string>
+    <string name="sync_details_no_server_place" translatable="false">The server has no place for this book yet</string>
+    <string name="sync_details_unreachable" translatable="false">Can\'t reach the server to check</string>
+    <!-- Heading above the list of devices, when this phone has the same place as the server. -->
+    <string name="sync_details_came_from" translatable="false">Where it came from</string>
+    <!-- Heading above the list of devices, when this phone has another place than the server. -->
+    <string name="sync_details_other_devices" translatable="false">On your devices</string>
+    <string name="sync_details_devices_failed" translatable="false">Couldn\'t load the other devices.</string>
+    <string name="sync_details_devices_failed_last" translatable="false">Couldn\'t load the other devices. This is the last one Audiobookshelf knows.</string>
+    <string name="sync_details_source_unknown" translatable="false">The server doesn\'t know which device set this place.</string>
+    <string name="sync_details_later" translatable="false">Voice shows the places of your other devices when it reaches the server again.</string>
+    <string name="sync_details_sign_in" translatable="false">Sign in to your server again in the settings. Then Voice sends this place and shows your other devices.</string>
+    <string name="sync_details_on_server" translatable="false">on the server</string>
+    <string name="sync_details_time_unknown" translatable="false">time unknown</string>
+    <string name="sync_details_unknown_app" translatable="false">Unknown app</string>
     <string name="sync_details_this_device" translatable="false">Voice on this phone</string>
     <!-- %1$s is an app like "Abs Android", %2$s a device like "Amazon KFTRWI". -->
     <string name="sync_details_app_on_device" translatable="false">%1$s on %2$s</string>
-    <!-- %1$s is a place in the book like 1:02:31, %2$s a time like "yesterday at 10:32 PM". -->
-    <string name="sync_details_place_at" translatable="false">%1$s, %2$s</string>
+    <!-- Joins two short facts, like "32%" and "Chapter 7", or a time and "on the server". -->
+    <string name="sync_details_join" translatable="false">%1$s · %2$s</string>
     <string name="sync_details_today" translatable="false">today at %s</string>
     <string name="sync_details_yesterday" translatable="false">yesterday at %s</string>
-    <string name="sync_details_nothing" translatable="false">Nothing yet</string>
-    <string name="sync_details_unreachable" translatable="false">Can\'t reach the server to check</string>
-    <string name="sync_details_signed_out" translatable="false">Sign in again to check</string>
     <string name="sync_details_sync_now" translatable="false">Sync now</string>
-    <!-- Title of the popup when Voice opens after another device moved the place of a book. -->
-    <string name="place_moved_title" translatable="false">Your place moved</string>
-    <!-- %1$s is a place like 1:02:31, %2$s a time like "yesterday at 10:32 PM". -->
-    <string name="place_moved_now" translatable="false">Now at %1$s, synced %2$s.</string>
-    <!-- %s is a place like 58:10. -->
-    <string name="place_moved_before" translatable="false">This phone was at %s.</string>
-    <!-- Button that takes this phone back to its own place. %s is a place like 58:10. -->
-    <string name="place_moved_undo" translatable="false">Back to %s</string>
-    <string name="place_moved_ok" translatable="false">OK</string>
+    <string name="sync_details_try_again" translatable="false">Try again</string>
+    <!-- How far a place moved in the book. -->
+    <string name="place_amount_hours_minutes" translatable="false">%1$d h %2$d min</string>
+    <string name="place_amount_hours" translatable="false">%d h</string>
+    <string name="place_amount_minutes" translatable="false">%d min</string>
+    <string name="place_amount_seconds" translatable="false">%d s</string>
+    <!-- %s is like "5 h 37 min". -->
+    <string name="place_forward" translatable="false">%s forward</string>
+    <string name="place_back" translatable="false">%s back</string>
+    <!-- Title of the sheet when Voice opens after another device moved the place of a book. %1$s is like "KOReader on Kindle", %2$s like "5 h 37 min forward". -->
+    <string name="place_moved_by" translatable="false">%1$s moved you %2$s</string>
+    <!-- The same title when the device isn't known. %s is like "5 h 37 min forward". -->
+    <string name="place_moved_title" translatable="false">Your place moved %s</string>
+    <string name="place_moved_checking" translatable="false">Checking which device moved it…</string>
+    <string name="place_moved_source_failed" translatable="false">Couldn\'t load which device moved it.</string>
+    <string name="place_moved_source_unknown" translatable="false">The server doesn\'t know which device moved it.</string>
+    <!-- Follows one of the two sentences above. %s is a time like "today at 11:18 AM". -->
+    <string name="place_moved_synced" translatable="false">Synced %s.</string>
+    <string name="place_moved_this_phone" translatable="false">This phone</string>
+    <string name="place_moved_now" translatable="false">Now</string>
+    <!-- Button that takes this phone back to its own place. -->
+    <string name="place_moved_go_back" translatable="false">Go back</string>
+    <!-- The same button in a list of books. %s is a place like 2:14:07. -->
+    <string name="place_moved_go_back_to" translatable="false">Go back to %s</string>
+    <string name="place_moved_keep" translatable="false">Keep</string>
+    <string name="place_moved_keep_all" translatable="false">Keep the new places</string>
+    <plurals name="place_moved_books" translatable="false">
+        <item quantity="one">%d book moved</item>
+        <item quantity="other">%d books moved</item>
+    </plurals>
+    <!-- TalkBack reads this for the old and the new place of a book. Both are like 2:14:07. -->
+    <string name="place_moved_from_to" translatable="false">From %1$s to %2$s</string>
     <!-- On the server settings. %s is a time like "2 min. ago". -->
     <string name="sync_status_last_synced" translatable="false">Last synced %s</string>
 </resources>

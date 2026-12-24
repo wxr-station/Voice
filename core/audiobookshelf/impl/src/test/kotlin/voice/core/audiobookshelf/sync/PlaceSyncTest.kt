@@ -112,6 +112,35 @@ class PlaceSyncTest {
     assertNull(place(connected, local(positionMs = 30_000, synced = old)))
   }
 
+  @Test
+  fun `all moved places come newest first, with their chapters`() {
+    val moved = confirmed.copy(positionMs = 2_000_000, movedFromMs = 30_000)
+    val books = listOf(book(2_000_000, "a"), book(2_000_000, "b"), book(2_000_000, "c"))
+
+    val places =
+      placesMoved(
+        mapOf(
+          "abs://item/a" to moved.copy(serverLastUpdate = 10),
+          "abs://item/b" to moved.copy(serverLastUpdate = 20),
+          "abs://item/c" to moved.copy(movedFromMs = null),
+        ),
+        books,
+      )
+
+    assertEquals(listOf("abs://item/b", "abs://item/a"), places.map { it.bookId.value })
+    assertEquals(listOf(2, 1), places.first().let { listOf(it.chapter, it.previousChapter) })
+  }
+
+  @Test
+  fun `a book played here since the move isn't told anymore`() {
+    val moved = confirmed.copy(positionMs = 2_000_000, movedFromMs = 30_000)
+
+    assertEquals(
+      emptyList(),
+      placesMoved(mapOf("abs://item/a" to moved), listOf(book(2_500_000, "a"))),
+    )
+  }
+
   private fun place(
     connection: Connection,
     local: LocalPlace,
@@ -125,7 +154,10 @@ class PlaceSyncTest {
     unsent: Boolean = false,
   ) = LocalPlace(synced, book(positionMs), playing, unsent)
 
-  private fun book(positionMs: Long): Book {
+  private fun book(
+    positionMs: Long,
+    id: String = "item",
+  ): Book {
     val item =
       item(
         tracks =
@@ -134,7 +166,7 @@ class PlaceSyncTest {
             track(2, 1800.0, 1800.0, "b.mp3"),
             track(3, 3600.0, 60.0, "c.mp3"),
           ),
-        id = "item",
+        id = id,
       )
     val chapters = item.chapters()!!
     val content = item.toBookContent(chapters, existing = null)

@@ -226,4 +226,6 @@ internal data class ReadingSource(
   val app: String? = null,
   val device: String? = null,
   val at: Long? = null,
+  val percent: Double? = null,
+  val position: Double? = null,
 )

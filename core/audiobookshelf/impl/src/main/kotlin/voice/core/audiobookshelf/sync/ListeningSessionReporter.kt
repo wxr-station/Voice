@@ -163,7 +163,7 @@ internal class ListeningSessionReporter(
     return StartSessionRequest(
       deviceInfo =
         DeviceInfo(
-          clientName = "Voice",
+          clientName = VOICE_CLIENT_NAME,
           clientVersion = appInfoProvider.versionName,
           manufacturer = Build.MANUFACTURER,
           model = Build.MODEL,
@@ -188,6 +188,8 @@ internal class ListeningSessionReporter(
       .deviceId!!
   }
 }
+
+internal const val VOICE_CLIENT_NAME = "Voice"
 
 private val SUPPORTED_MIME_TYPES =
   listOf(
