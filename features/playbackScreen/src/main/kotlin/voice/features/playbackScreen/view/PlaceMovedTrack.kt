@@ -1,6 +1,7 @@
 package voice.features.playbackScreen.view
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,36 +56,40 @@ private fun Track(
   to: Float,
 ) {
   val colors = MaterialTheme.colorScheme
-  Canvas(Modifier.fillMaxWidth().height(90.dp)) {
-    val barTop = 60.dp.toPx()
-    val barHeight = 16.dp.toPx()
-    val fromX = markerX(from, size.width)
-    val toX = markerX(to, size.width)
-    val left = minOf(fromX, toX)
-    val right = maxOf(fromX, toX)
-    val bar =
-      Path().apply {
-        addRoundRect(
-          RoundRect(
-            Rect(Offset(0F, barTop), Size(size.width, barHeight)),
-            CornerRadius(barHeight / 2),
-          ),
+  BoxWithConstraints {
+    // ux: between two markers that touch, an arrow would be a blot
+    val hasArrow = maxWidth * abs(to - from) >= 28.dp
+    val top = if (hasArrow) 60.dp else 16.dp
+    Canvas(Modifier.fillMaxWidth().height(top + 30.dp)) {
+      val barTop = top.toPx()
+      val barHeight = 16.dp.toPx()
+      val fromX = markerX(from, size.width)
+      val toX = markerX(to, size.width)
+      val left = minOf(fromX, toX)
+      val right = maxOf(fromX, toX)
+      val bar =
+        Path().apply {
+          addRoundRect(
+            RoundRect(
+              Rect(Offset(0F, barTop), Size(size.width, barHeight)),
+              CornerRadius(barHeight / 2),
+            ),
+          )
+        }
+      clipPath(bar) {
+        drawRect(colors.surfaceContainerHighest)
+        drawRect(colors.outlineVariant, size = Size(left, size.height))
+        drawRect(
+          colors.primaryContainer,
+          topLeft = Offset(left, 0F),
+          size = Size(right - left, size.height),
         )
       }
-    clipPath(bar) {
-      drawRect(colors.surfaceContainerHighest)
-      drawRect(colors.outlineVariant, size = Size(left, size.height))
-      drawRect(
-        colors.primaryContainer,
-        topLeft = Offset(left, 0F),
-        size = Size(right - left, size.height),
-      )
+      val middle = barTop + barHeight / 2
+      marker(fromX, middle, width = 6.dp.toPx(), height = 28.dp.toPx(), colors.onSurfaceVariant)
+      marker(toX, middle, width = 10.dp.toPx(), height = 36.dp.toPx(), colors.primary)
+      if (hasArrow) arrow(fromX, toX, colors.primary)
     }
-    val middle = barTop + barHeight / 2
-    marker(fromX, middle, width = 6.dp.toPx(), height = 28.dp.toPx(), colors.onSurfaceVariant)
-    marker(toX, middle, width = 10.dp.toPx(), height = 36.dp.toPx(), colors.primary)
-    // ux: between two markers that touch, an arrow would be a blot
-    if (right - left >= 28.dp.toPx()) arrow(fromX, toX, colors.primary)
   }
 }
 

@@ -122,40 +122,40 @@ internal fun PlaceMovedSheet(
       }
     }
   }
-  ModalBottomSheet(
-    onDismissRequest = {
-      if (!closing) {
-        closing = true
-        onAnswer(moved, false)
-        onClose()
-      }
-    },
-    sheetState = sheetState,
-  ) {
-    val single = moved.singleOrNull()
-    if (single != null && !wasList) {
-      CoverTheme(single.cover) {
+  val single = moved.singleOrNull()?.takeIf { !wasList }
+  CoverTheme(single?.cover) {
+    ModalBottomSheet(
+      onDismissRequest = {
+        if (!closing) {
+          closing = true
+          onAnswer(moved, false)
+          onClose()
+        }
+      },
+      sheetState = sheetState,
+    ) {
+      if (single != null) {
         PlaceMovedContent(
           moved = single,
           source = source(single),
           onGoBack = { close(true) },
           onKeep = { close(false) },
         )
+      } else {
+        PlacesMovedContent(
+          moved = moved,
+          source = source,
+          onGoBack = { move ->
+            if (moved.size == 1) {
+              close(true)
+            } else if (!closing) {
+              wasList = true
+              onAnswer(listOf(move), true)
+            }
+          },
+          onKeep = { close(false) },
+        )
       }
-    } else {
-      PlacesMovedContent(
-        moved = moved,
-        source = source,
-        onGoBack = { move ->
-          if (moved.size == 1) {
-            close(true)
-          } else if (!closing) {
-            wasList = true
-            onAnswer(listOf(move), true)
-          }
-        },
-        onKeep = { close(false) },
-      )
     }
   }
 }

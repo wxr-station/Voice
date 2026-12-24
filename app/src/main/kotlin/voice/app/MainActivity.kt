@@ -190,7 +190,11 @@ class MainActivity : AppCompatActivity() {
             )
           }
         }
-        PlaceMovedPopup()
+        CompositionLocalProvider(
+          LocalCoverSeedColors provides coverSeedColors.takeIf { coverColors },
+        ) {
+          PlaceMovedPopup()
+        }
 
         LaunchedEffect(navigator) {
           navigator.navigationCommands.collect { command ->
