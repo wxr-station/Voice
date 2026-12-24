@@ -23,7 +23,7 @@
     <!-- Heading above the list of devices, when this phone has the same place as the server. -->
     <string name="sync_details_came_from" translatable="false">Where it came from</string>
     <!-- Heading above the list of devices, when this phone has another place than the server. -->
-    <string name="sync_details_other_devices" translatable="false">On other devices</string>
+    <string name="sync_details_other_devices" translatable="false">On your devices</string>
     <string name="sync_details_devices_failed" translatable="false">Couldn\'t load the other devices.</string>
     <string name="sync_details_devices_failed_last" translatable="false">Couldn\'t load the other devices. This is the last one Audiobookshelf knows.</string>
     <string name="sync_details_source_unknown" translatable="false">The server doesn\'t know which device set this place.</string>

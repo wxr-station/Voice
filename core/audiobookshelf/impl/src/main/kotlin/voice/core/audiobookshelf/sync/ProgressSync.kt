@@ -364,7 +364,7 @@ private fun Book.syncedProgress(
     sentHere = true,
   )
 
-private fun Book.progressOnServer(server: AbsMediaProgress): SyncedProgress {
+internal fun Book.progressOnServer(server: AbsMediaProgress): SyncedProgress {
   val serverPosition = (server.currentTime * 1000).toLong().coerceIn(0, duration)
   return SyncedProgress(
     // product: a book finished elsewhere ends up at its end here, unless it is already in its last

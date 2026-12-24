@@ -168,7 +168,7 @@ private fun sourceProblem(source: MovedSource): String =
 @Composable
 internal fun PlacesMovedContent(
   moved: List<PlaceMoved>,
-  source: @Composable (PlaceMoved) -> MovedSource,
+  source: (PlaceMoved) -> MovedSource,
   onGoBack: (PlaceMoved) -> Unit,
   onKeep: () -> Unit,
   modifier: Modifier = Modifier,

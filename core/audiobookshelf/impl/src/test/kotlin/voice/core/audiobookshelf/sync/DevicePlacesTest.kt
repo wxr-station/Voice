@@ -47,12 +47,34 @@ class DevicePlacesTest {
   fun `a session that set the place shows once, also with a friendlier name`() {
     val session = DevicePlace("Abs Android", "Maker KF123", positionMs = 80_000, at = at(100))
     assertEquals(
-      listOf(session.copy(isSource = true), phone),
+      listOf(session.copy(device = "Tablet", isSource = true), phone),
       places(
         known = listOf(session.copy(device = "Tablet"), phone),
         session = session,
         fromSession = true,
       ),
+    )
+  }
+
+  @Test
+  fun `another device of the same app at the same place still shows`() {
+    val source = tablet.copy(positionMs = 80_000, isSource = true)
+    val twin = tablet.copy(device = "Other", positionMs = 80_000)
+    assertEquals(listOf(source, twin), places(known = listOf(source, twin)))
+  }
+
+  @Test
+  fun `a book the service doesn't know still has the last session`() {
+    assertEquals(listOf(tablet), places(known = emptyList(), session = tablet))
+  }
+
+  @Test
+  fun `another phone of this model that moved the place isn't this phone`() {
+    val twin = phone.copy(positionMs = 80_000, isSource = true)
+    assertEquals(listOf(twin.copy(thisPhone = false)), places(known = listOf(twin)))
+    assertEquals(
+      listOf(twin),
+      places(known = listOf(twin), session = twin.copy(isSource = false), fromSession = true),
     )
   }
 

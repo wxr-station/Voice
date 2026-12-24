@@ -144,20 +144,27 @@ internal constructor(
   ): SyncDetails.Loaded = coroutineScope {
     val api = http.authenticatedApi(serverUrl)
     // order: this request renews an expired Access token, which the service can't do by itself
-    val progress = api.progress(itemId).takeIf { it.isSuccessful }?.body()
+    val response = api.progress(itemId)
+    // guard: only this answer means no place, a server that just wakes up can send other errors
+    if (!response.isSuccessful && response.code() != HTTP_NOT_FOUND) throw HttpException(response)
+    val progress = response.body()
+    val book = bookRepository.get(bookId)
+    val server = progress?.let {
+      ServerPlace(
+        // mirror: a finished book is at its end, like in [ProgressSync]
+        positionMs = book?.progressOnServer(it)?.positionMs ?: (it.currentTime * 1000).toLong(),
+        updatedAt = it.lastUpdate.takeIf { time -> time > 0 }?.let(Instant::fromEpochMilliseconds),
+      )
+    }
     val known = async {
-      progress?.let { readingDevices(readingSourcesApi(serverUrl), itemId, it, ::isThisPhone) }
+      if (progress == null || server == null) return@async null
+      val place = progress.copy(currentTime = server.positionMs / 1000.0)
+      readingDevices(readingSourcesApi(serverUrl), itemId, place, ::isThisPhone)
     }
     val session = api.listeningSessions(itemId, itemsPerPage = 1).sessions.firstOrNull()
     val deviceId = preferencesStore.data.first().deviceId
     val synced = syncedProgressStore.data.first()[bookId.value]
     val devices = known.await()
-    val server = progress?.let {
-      ServerPlace(
-        positionMs = (it.currentTime * 1000).toLong(),
-        updatedAt = it.lastUpdate.takeIf { time -> time > 0 }?.let(Instant::fromEpochMilliseconds),
-      )
-    }
     SyncDetails.Loaded(
       server = server,
       devices =
@@ -165,9 +172,9 @@ internal constructor(
           known = devices,
           server = server,
           fromThisPhone =
-            progress != null &&
+            server != null &&
               synced?.sentHere == true &&
-              abs(synced.positionMs / 1000.0 - progress.currentTime) <= SESSION_MATCH_SECONDS,
+              abs(synced.positionMs - server.positionMs) <= SESSION_MATCH_SECONDS * 1000,
           session =
             session?.let {
               DevicePlace(
@@ -188,7 +195,8 @@ internal constructor(
     )
   }
 
-  // format: the service has no id of this phone, only the names Voice gives the server
+  // format: the service has no id of this phone, only the names Voice gives the server, so another
+  // phone of the same model looks like this one
   private fun isThisPhone(
     app: String?,
     device: String?,

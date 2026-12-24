@@ -109,7 +109,11 @@ internal fun devicePlaces(
   session: DevicePlace?,
   fromSession: Boolean,
 ): List<DevicePlace> {
-  val listed = known ?: listOfNotNull(session)
+  val listed = known?.ifEmpty { null } ?: listOfNotNull(session)
+  // format: the service can have a friendlier name for the device of the session
+  val listedSession = session?.let {
+    listed.find { it.app == session.app && it.isNear(session) } ?: session
+  }
   val source =
     when {
       server == null -> null
@@ -121,24 +125,30 @@ internal fun devicePlaces(
           at = server.updatedAt,
           thisPhone = true,
         )
-      else -> listed.find { it.isSource } ?: session?.takeIf { fromSession }
+      else -> listed.find { it.isSource } ?: listedSession?.takeIf { fromSession }
     }
-  // format: the time in the book of a KOReader place comes from a rounded percent
-  val first = source?.copy(isSource = true, positionMs = server?.positionMs ?: source.positionMs)
+  val sourceIsThisPhone =
+    fromThisPhone || (fromSession && session?.thisPhone == true && source == listedSession)
+  val first =
+    source?.copy(
+      isSource = true,
+      // format: the time in the book of a KOReader place comes from a rounded percent
+      positionMs = server?.positionMs ?: source.positionMs,
+      // guard: another phone of the same model must not look like this one
+      thisPhone = sourceIsThisPhone,
+    )
   val others =
     listed
-      .filterNot { source != null && it.isSameDevice(source) }
+      .filterNot { it == source || (sourceIsThisPhone && it.thisPhone) }
       .map { it.copy(isSource = false) }
       .sortedByDescending { it.at }
   return listOfNotNull(first) + others
 }
 
-private fun DevicePlace.isSameDevice(other: DevicePlace): Boolean =
-  this == other ||
-    (thisPhone && other.thisPhone) ||
-    // format: the service can have a friendlier name for the device of a session
-    (app == other.app && positionMs / 1000 == other.positionMs / 1000)
+private fun DevicePlace.isNear(other: DevicePlace): Boolean =
+  abs(positionMs - other.positionMs) <= SAME_PLACE_MS
 
-private const val HTTP_NOT_FOUND = 404
+internal const val HTTP_NOT_FOUND = 404
+private const val SAME_PLACE_MS = 2_000L
 private const val SOURCE_MATCH_SECONDS = 30.0
 private const val SOURCE_MATCH_SHARE = 0.0005

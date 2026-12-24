@@ -58,12 +58,12 @@ internal fun PlaceSyncDetails(
   positionMs: Long,
   durationMs: Long,
   chapter: Int?,
-  details: SyncDetails?,
+  checked: CheckedDetails?,
   syncing: Boolean,
   onSyncNow: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val state = detailsState(placeSync, positionMs, details)
+  val state = detailsState(placeSync, checked)
   Column(modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp)) {
     Column(
       modifier = Modifier.weight(1F, fill = false).verticalScroll(rememberScrollState()),
@@ -74,7 +74,7 @@ internal fun PlaceSyncDetails(
         time = placeTime(positionMs, durationMs),
         share = placeShare(positionMs, durationMs, chapter),
         warning = state.isWarning,
-        status = statusText(state, positionMs, durationMs),
+        status = statusText(state, durationMs),
         icon = state.icon,
       )
       when (state) {
@@ -108,6 +108,13 @@ internal fun PlaceSyncDetails(
   }
 }
 
+/** guard: Without a [playbackSpeed], the book is paused. */
+internal data class CheckedDetails(
+  val details: SyncDetails,
+  val positionMs: Long,
+  val playbackSpeed: Float?,
+)
+
 internal sealed interface DetailsState {
   data object Checking : DetailsState
 
@@ -119,16 +126,16 @@ internal sealed interface DetailsState {
 
   data class Compared(
     val details: SyncDetails.Loaded,
+    val positionMs: Long,
     val agrees: Boolean,
   ) : DetailsState
 }
 
 internal fun detailsState(
   placeSync: PlaceSync,
-  positionMs: Long,
-  details: SyncDetails?,
+  checked: CheckedDetails?,
 ): DetailsState =
-  when (details) {
+  when (val details = checked?.details) {
     null -> DetailsState.Checking
     SyncDetails.SignedOut -> DetailsState.SignedOut
     SyncDetails.Unreachable ->
@@ -136,17 +143,19 @@ internal fun detailsState(
       else DetailsState.Unreachable
     is SyncDetails.Loaded -> {
       // guard: while a book plays, the server is up to one report behind
-      val tolerance = if (placeSync is PlaceSync.Synced) REPORT_LAG_MS else SAME_PLACE_MS
+      val toleranceMs =
+        checked.playbackSpeed?.let { (REPORT_LAG_MS * it).toLong() } ?: SAME_PLACE_MS
       val server = details.server
       DetailsState.Compared(
         details = details,
-        agrees = server != null && abs(server.positionMs - positionMs) <= tolerance,
+        positionMs = checked.positionMs,
+        agrees = server != null && abs(server.positionMs - checked.positionMs) <= toleranceMs,
       )
     }
   }
 
-private const val REPORT_LAG_MS = 60_000L
-private const val SAME_PLACE_MS = 2_000L
+private const val REPORT_LAG_MS = 45_000L
+private const val SAME_PLACE_MS = 5_000L
 
 private val DetailsState.isWarning: Boolean
   get() =
@@ -170,7 +179,6 @@ private val DetailsState.icon: Int
 @Composable
 private fun statusText(
   state: DetailsState,
-  positionMs: Long,
   durationMs: Long,
 ): String =
   when (state) {
@@ -187,7 +195,7 @@ private fun statusText(
           stringResource(
             StringsR.string.sync_details_differs,
             placeTime(server.positionMs, durationMs),
-            movedBy(fromMs = positionMs, toMs = server.positionMs),
+            movedBy(fromMs = state.positionMs, toMs = server.positionMs),
           )
       }
     }
@@ -390,33 +398,38 @@ private fun PlaceSyncDetailsPreview() {
       positionMs = 471.minutes.inWholeMilliseconds,
       durationMs = 24.hours.inWholeMilliseconds,
       chapter = 7,
-      details =
-        SyncDetails.Loaded(
-          server = ServerPlace(471.minutes.inWholeMilliseconds, now - 1.hours),
-          devices =
-            listOf(
-              DevicePlace(
-                app = "KOReader",
-                device = "Kindle",
-                positionMs = 471.minutes.inWholeMilliseconds,
-                at = now - 1.hours,
-                isSource = true,
-              ),
-              DevicePlace(
-                app = "Voice",
-                device = "Phone",
-                positionMs = 134.minutes.inWholeMilliseconds,
-                at = now - 14.hours,
-                thisPhone = true,
-              ),
-              DevicePlace(
-                app = "Abs Web",
-                device = "Firefox",
-                positionMs = 32.minutes.inWholeMilliseconds,
-                at = null,
-              ),
+      checked =
+        CheckedDetails(
+          positionMs = 471.minutes.inWholeMilliseconds,
+          playbackSpeed = null,
+          details =
+            SyncDetails.Loaded(
+              server = ServerPlace(471.minutes.inWholeMilliseconds, now - 1.hours),
+              devices =
+                listOf(
+                  DevicePlace(
+                    app = "KOReader",
+                    device = "Kindle",
+                    positionMs = 471.minutes.inWholeMilliseconds,
+                    at = now - 1.hours,
+                    isSource = true,
+                  ),
+                  DevicePlace(
+                    app = "Voice",
+                    device = "Phone",
+                    positionMs = 134.minutes.inWholeMilliseconds,
+                    at = now - 14.hours,
+                    thisPhone = true,
+                  ),
+                  DevicePlace(
+                    app = "Abs Web",
+                    device = "Firefox",
+                    positionMs = 32.minutes.inWholeMilliseconds,
+                    at = null,
+                  ),
+                ),
+              allDevices = true,
             ),
-          allDevices = true,
         ),
       syncing = false,
       onSyncNow = {},

@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,7 +28,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import voice.core.audiobookshelf.PlaceSync
 import voice.core.audiobookshelf.ServerLibrary
 import voice.core.audiobookshelf.ServerSyncStatus
-import voice.core.audiobookshelf.SyncDetails
 import voice.core.common.rootGraphAs
 import voice.core.data.BookId
 
@@ -45,6 +45,7 @@ internal fun PlaceSyncButton(
   positionMs: Long,
   durationMs: Long,
   chapter: Int?,
+  playbackSpeed: Float?,
   modifier: Modifier = Modifier,
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
@@ -53,11 +54,15 @@ internal fun PlaceSyncButton(
   val graph = remember { rootGraphAs<PlaceSyncGraph>() }
   val scope = rememberCoroutineScope()
   var reload by remember { mutableIntStateOf(0) }
-  var details by remember { mutableStateOf<SyncDetails?>(null) }
+  var checked by remember { mutableStateOf<CheckedDetails?>(null) }
+  val currentPositionMs by rememberUpdatedState(positionMs)
+  val currentSpeed by rememberUpdatedState(playbackSpeed)
   val syncing by graph.serverLibrary.syncing.collectAsState()
   LaunchedEffect(reload) {
-    details = null
-    details = graph.serverSyncStatus.details(bookId)
+    checked = null
+    val details = graph.serverSyncStatus.details(bookId)
+    // guard: a book that plays moves on from this answer of the server
+    checked = CheckedDetails(details, currentPositionMs, currentSpeed)
   }
   ModalBottomSheet(
     onDismissRequest = { open = false },
@@ -70,7 +75,7 @@ internal fun PlaceSyncButton(
       positionMs = positionMs,
       durationMs = durationMs,
       chapter = chapter,
-      details = details,
+      checked = checked,
       syncing = syncing,
       onSyncNow = {
         scope.launch {

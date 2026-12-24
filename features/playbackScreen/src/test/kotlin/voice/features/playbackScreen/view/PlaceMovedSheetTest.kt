@@ -118,6 +118,28 @@ class PlaceMovedSheetTest {
   }
 
   @Test
+  fun `only a playing book may be one report ahead of the server`() {
+    val details =
+      SyncDetails.Loaded(ServerPlace(100_000, updatedAt = null), emptyList(), allDevices = true)
+    fun agrees(
+      positionMs: Long,
+      speed: Float?,
+    ): Boolean {
+      val state =
+        detailsState(
+          PlaceSync.NotSynced(PlaceSync.Reason.Pending),
+          CheckedDetails(details, positionMs, speed),
+        )
+      return (state as DetailsState.Compared).agrees
+    }
+
+    assertEquals(true, agrees(140_000, speed = 1F))
+    assertEquals(true, agrees(180_000, speed = 2F))
+    assertEquals(false, agrees(180_000, speed = 1F))
+    assertEquals(false, agrees(140_000, speed = null))
+  }
+
+  @Test
   fun `signed out, the details offer no sync`() {
     showDetails(SyncDetails.SignedOut)
     compose.onNodeWithText("Not synced, sign in again").assertExists()
@@ -161,7 +183,7 @@ class PlaceMovedSheetTest {
           positionMs = 28_305_000,
           durationMs = 88_764_000,
           chapter = 7,
-          details = details,
+          checked = CheckedDetails(details, positionMs = 28_305_000, playbackSpeed = null),
           syncing = false,
           onSyncNow = {},
         )
