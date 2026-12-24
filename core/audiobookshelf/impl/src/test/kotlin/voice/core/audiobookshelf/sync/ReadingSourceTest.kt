@@ -72,13 +72,15 @@ class ReadingSourceTest {
   }
 
   @Test
-  fun `a finished book matches at its end and at the time the server has`() = runBlocking {
+  fun `a finished book has the source of its end, not of an older place`() = runBlocking {
     server.enqueue(MockResponse(code = 200, body = sources(percent = 100.0, at = "null")))
-    server.enqueue(MockResponse(code = 200, body = sources(percent = 31.4, at = "null")))
+    server.enqueue(MockResponse(code = 200, body = sources(percent = 31.4, at = "1798000000")))
+    server.enqueue(MockResponse(code = 200, body = sources(percent = 31.4, at = "1797000000")))
+    val finished = progress.copy(isFinished = true, lastUpdate = 1_798_000_010_000)
 
-    repeat(2) {
-      assertEquals("KOReader", devices(placeMs = 1_000_000)!!.single { it.isSource }.app)
-    }
+    val named = List(3) { devices(finished, placeMs = 1_000_000)!!.any { it.isSource } }
+
+    assertEquals(listOf(true, true, false), named)
   }
 
   @Test

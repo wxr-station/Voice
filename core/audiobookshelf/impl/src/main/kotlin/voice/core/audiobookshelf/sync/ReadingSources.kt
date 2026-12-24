@@ -74,15 +74,21 @@ internal suspend fun readingDevices(
   // guard: a source that names another place than the server has isn't the source of this one
   // format: the percent is rounded, which in a long book is more than a few seconds
   val tolerance = maxOf(SOURCE_MATCH_SECONDS, progress.duration * SOURCE_MATCH_SHARE)
+  fun isAt(seconds: Double): Boolean {
+    val percent = body.current.percent ?: return false
+    return abs(percent / 100 * progress.duration - seconds) <= tolerance
+  }
+  // product: a finished book is at its end, whatever time the server has for it. A source at that
+  // time only counts when it is as new as the end, or it stopped there before.
   val currentSource =
-    body.current.source?.takeIf {
-      val percent = body.current.percent
-      // product: a finished book is at its end, whatever time the server has for it
-      percent != null &&
-        listOf(progress.currentTime, placeMs / 1000.0).any { seconds ->
-          abs(percent / 100 * progress.duration - seconds) <= tolerance
-        }
-    }
+    body.sources
+      .find { it.id == body.current.source }
+      ?.takeIf { source ->
+        val isNew =
+          source.at != null && abs(source.at - progress.lastUpdate / 1000) <= SOURCE_NEW_SECONDS
+        isAt(placeMs / 1000.0) || (isNew && isAt(progress.currentTime))
+      }
+      ?.id
   return body.sources.mapNotNull { source ->
     val app = source.app?.takeIf(String::isNotBlank)
     val device = source.device?.takeIf(String::isNotBlank)
@@ -157,4 +163,5 @@ private fun DevicePlace.isNear(other: DevicePlace): Boolean =
 internal const val HTTP_NOT_FOUND = 404
 private const val SAME_PLACE_MS = 2_000L
 private const val SOURCE_MATCH_SECONDS = 30.0
+private const val SOURCE_NEW_SECONDS = 120
 private const val SOURCE_MATCH_SHARE = 0.0005

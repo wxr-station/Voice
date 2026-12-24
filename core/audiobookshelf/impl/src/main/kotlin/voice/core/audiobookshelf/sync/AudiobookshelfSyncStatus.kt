@@ -227,7 +227,14 @@ internal constructor(
     // guard: the popup leaves as soon as the move is dismissed, so its scope can't do the work
     return scope.launch {
       val account = accountStore.data.first()?.takeUnless { it.needsLogin }
-      val done = progressSync.dismissMoved(account, moved.bookId, moved.previousPositionMs, undo)
+      val done =
+        progressSync.dismissMoved(
+          account = account,
+          bookId = moved.bookId,
+          previousMs = moved.previousPositionMs,
+          movedToMs = moved.positionMs,
+          undo = undo,
+        )
       // guard: the debounce of local changes can miss a move and its undo in a few seconds
       if (undo || !done) sync.sync(force = true)
     }

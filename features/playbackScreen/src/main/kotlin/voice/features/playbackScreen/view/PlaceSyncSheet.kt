@@ -21,13 +21,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import voice.core.audiobookshelf.PlaceSync
 import voice.core.audiobookshelf.ServerLibrary
 import voice.core.audiobookshelf.ServerSyncStatus
+import voice.core.audiobookshelf.SyncDetails
 import voice.core.common.rootGraphAs
 import voice.core.data.BookId
 
@@ -62,7 +66,16 @@ internal fun PlaceSyncButton(
   // guard: a sync, a report or a jump while the sheet is open makes the last answer an old one
   val pausedAtMs = positionMs.takeIf { playbackSpeed == null }
   LaunchedEffect(reload, placeSync, pausedAtMs) {
+    val last = checked
+    if (last != null) {
+      // ux: the last result doesn't fit the new place, so it must not show next to it
+      if (pausedAtMs != null && abs(pausedAtMs - last.positionMs) > SAME_PLACE_MS) checked = null
+      // order: the place of a pause or a jump goes up a moment later
+      delay(RECHECK_WAIT)
+    }
     val details = graph.serverSyncStatus.details(bookId)
+    // ux: a list that is there stays when only a check in the background fails
+    if (details == SyncDetails.Unreachable && checked != null) return@LaunchedEffect
     // guard: a book that plays moves on from this answer of the server
     checked = CheckedDetails(details, currentPositionMs, currentSpeed)
   }
@@ -91,3 +104,5 @@ internal fun PlaceSyncButton(
     )
   }
 }
+
+private val RECHECK_WAIT = 1500.milliseconds

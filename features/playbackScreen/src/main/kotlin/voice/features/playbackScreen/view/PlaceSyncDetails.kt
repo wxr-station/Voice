@@ -155,7 +155,7 @@ internal fun detailsState(
   }
 
 private const val REPORT_LAG_MS = 45_000L
-private const val SAME_PLACE_MS = 5_000L
+internal const val SAME_PLACE_MS = 5_000L
 
 private val DetailsState.isWarning: Boolean
   get() =

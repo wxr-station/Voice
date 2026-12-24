@@ -298,11 +298,13 @@ internal class ProgressSync(
     account: Account?,
     bookId: BookId,
     previousMs: Long,
+    movedToMs: Long,
     undo: Boolean,
   ): Boolean = mutex.withLock {
     val synced = syncedProgressStore.data.first()[bookId.value] ?: return@withLock true
     // guard: a newer move came in since the popup showed, it shows again with that one
     if (synced.movedFromMs != previousMs) return@withLock true
+    if (abs(synced.positionMs - movedToMs) > SAME_MOVE_MS) return@withLock true
     if (undo && account != null) {
       val book = bookRepository.get(bookId) ?: return@withLock true
       if (serverMovedOn(account, book, synced)) return@withLock false
@@ -413,3 +415,4 @@ internal fun retrofit2.Response<*>.reachedServer(): Boolean {
 }
 
 private val MOVED_ON_TIMEOUT = 5.seconds
+private const val SAME_MOVE_MS = 5_000L

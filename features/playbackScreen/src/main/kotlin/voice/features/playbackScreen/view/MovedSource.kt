@@ -48,4 +48,3 @@ private fun SyncDetails.sourceOf(moved: PlaceMoved): MovedSource {
 }
 
 private val RETRY_WAITS = listOf(2.seconds, 5.seconds, 10.seconds, 30.seconds)
-private const val SAME_PLACE_MS = 5_000L
